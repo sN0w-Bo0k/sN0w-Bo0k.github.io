@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>アイコンPNG作成</title>
+</head>
+<body>
+  <canvas id="c" width="180" height="180"></canvas>
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    // 背景（くすみピンク〜ラベンダーのやわらかいグラデーション）
+    const grad = ctx.createLinearGradient(0, 0, 180, 180);
+    grad.addColorStop(0, '#F3DCE2');
+    grad.addColorStop(1, '#E4DDF0');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 180, 180);
+
+    // 中央のモチーフ（絵文字）
+    ctx.font = '88px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🌿', 90, 96);
+
+    // PNGとしてダウンロード
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = 'apple-touch-icon.png';
+    a.click();
+  </script>
+</body>
+</html>
