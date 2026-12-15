@@ -1,0 +1,2127 @@
+<!DOCTYPE html>
+<html lang="ja"><head><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Kusumi Life">
+  <meta name="theme-color" content="#FAF8F5">
+  <title>生活を整えるアプリ - Kusumi Life</title>
+
+  <!-- 動的に生成するアプリアイコンとManifestのプレースホルダー -->
+  <link id="appleTouchIcon" rel="apple-touch-icon" href="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20512%20512%22%3E%0A%20%20%20%20%20%20%20%20%20%20%3Crect%20width%3D%22512%22%20height%3D%22512%22%20rx%3D%22112%22%20fill%3D%22%23FAF8F5%22%2F%3E%0A%20%20%20%20%20%20%20%20%20%20%3Ccircle%20cx%3D%22256%22%20cy%3D%22256%22%20r%3D%22185%22%20fill%3D%22%23F9EEF1%22%2F%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cpath%20d%3D%22M256%20150c-35%200-62%2028-62%2062%200%2048%2062%20110%2062%20110s62-62%2062-110c0-34-27-62-62-62z%22%20fill%3D%22%23D4A3AD%22%2F%3E%0A%20%20%20%20%20%20%20%20%20%20%3Ccircle%20cx%3D%22256%22%20cy%3D%22212%22%20r%3D%2222%22%20fill%3D%22%23FAF8F5%22%2F%3E%0A%20%20%20%20%20%20%20%20%20%20%3Cpath%20d%3D%22M185%20335c22%2022%2048%2033%2071%2033s49-11%2071-33%22%20stroke%3D%22%239EB096%22%20stroke-width%3D%2220%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%0A%20%20%20%20%20%20%20%20%3C%2Fsvg%3E">
+  <link id="appManifest" rel="manifest" href="blob:https://3o2oaeiojk5a8oqqrxdc4n9frlw9iqf0wcn2cdklh8vlugawhr-h1039199418.scf.usercontent.goog/d7065672-a84e-4a8b-b50c-ac4f13a4a7eb">
+
+  <!-- Google Fonts: 落ち着きと丸みのある日本語フォント -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700&amp;display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest" crossorigin="anonymous"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ecru: '#FAF8F5',
+            card: '#FFFFFF',
+            dustyPink: '#D4A3AD',
+            dustyPinkLight: '#F9EEF1',
+            dustyPinkDark: '#B57E89',
+            sage: '#9EB096',
+            sageLight: '#EFF4EC',
+            sageDark: '#788E6F',
+            lavender: '#B4A7C7',
+            lavenderLight: '#F2EFF7',
+            lavenderDark: '#8E7FA6',
+            charcoal: '#474340',
+            warmGray: '#8A827C',
+            borderWarm: '#ECE6DF'
+          },
+          fontFamily: {
+            sans: ['"M PLUS Rounded 1c"', '"Hiragino Maru Gothic ProN"', 'sans-serif'],
+          },
+          boxShadow: {
+            soft: '0 4px 18px -2px rgba(92, 79, 70, 0.05)',
+            nav: '0 -4px 18px -2px rgba(92, 79, 70, 0.04)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* 全体のレイアウトと横はみ出し防止 */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      overflow-x: hidden;
+      background-color: #F2EFE9;
+      color: #474340;
+      font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    .app-container {
+      background-color: #FAF8F5;
+      min-height: 100dvh;
+      width: 100%;
+      max-width: 480px;
+      padding-top: env(safe-area-inset-top);
+      /* 下部タブバー＋セーフエリア＋十分な余白を確保 */
+      padding-bottom: calc(96px + env(safe-area-inset-bottom));
+    }
+
+    .bottom-nav {
+      padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+
+    /* スクロールバー非表示 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* チェック時のアニメーション */
+    @keyframes popCheck {
+      0% { transform: scale(0.85); }
+      50% { transform: scale(1.15); }
+      100% { transform: scale(1); }
+    }
+    .animate-check {
+      animation: popCheck 0.25s ease-out forwards;
+    }
+
+    /* モーダルアニメーション */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      animation: fadeUp 0.22s ease-out forwards;
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:"M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.-right-1\.5{right:-0.375rem}.-top-1{top:-0.25rem}.bottom-0{bottom:0px}.bottom-2\.5{bottom:0.625rem}.left-1\/2{left:50%}.left-3{left:0.75rem}.right-3\.5{right:0.875rem}.top-0{top:0px}.top-1\/2{top:50%}.top-16{top:4rem}.z-20{z-index:20}.z-30{z-index:30}.z-50{z-index:50}.mb-1{margin-bottom:0.25rem}.ml-auto{margin-left:auto}.mr-0\.5{margin-right:0.125rem}.mt-0\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.mt-1\.5{margin-top:0.375rem}.line-clamp-2{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.block{display:block}.flex{display:flex}.grid{display:grid}.hidden{display:none}.h-2{height:0.5rem}.h-3{height:0.75rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-5{height:1.25rem}.h-6{height:1.5rem}.h-8{height:2rem}.h-9{height:2.25rem}.max-h-\[88dvh\]{max-height:88dvh}.max-h-\[90dvh\]{max-height:90dvh}.w-2{width:0.5rem}.w-24{width:6rem}.w-3{width:0.75rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-6{width:1.5rem}.w-8{width:2rem}.w-9{width:2.25rem}.w-full{width:100%}.min-w-0{min-width:0px}.max-w-\[330px\]{max-width:330px}.max-w-\[480px\]{max-width:480px}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.-translate-y-1\/2{--tw-translate-y:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.resize-none{resize:none}.list-inside{list-style-position:inside}.list-decimal{list-style-type:decimal}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.justify-around{justify-content:space-around}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.875rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.875rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}.whitespace-pre-line{white-space:pre-line}.break-words{overflow-wrap:break-word}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.rounded-t-3xl{border-top-left-radius:1.5rem;border-top-right-radius:1.5rem}.border{border-width:1px}.border-2{border-width:2px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-l-4{border-left-width:4px}.border-borderWarm{--tw-border-opacity:1;border-color:rgb(236 230 223 / var(--tw-border-opacity, 1))}.border-borderWarm\/70{border-color:rgb(236 230 223 / 0.7)}.border-borderWarm\/80{border-color:rgb(236 230 223 / 0.8)}.border-dustyPink\/50{border-color:rgb(212 163 173 / 0.5)}.border-dustyPink{--tw-border-opacity:1;border-color:rgb(212 163 173 / var(--tw-border-opacity, 1))}.border-sage{--tw-border-opacity:1;border-color:rgb(158 176 150 / var(--tw-border-opacity, 1))}.border-sageDark{--tw-border-opacity:1;border-color:rgb(120 142 111 / var(--tw-border-opacity, 1))}.border-l-dustyPink{--tw-border-opacity:1;border-left-color:rgb(212 163 173 / var(--tw-border-opacity, 1))}.border-l-sage{--tw-border-opacity:1;border-left-color:rgb(158 176 150 / var(--tw-border-opacity, 1))}.bg-charcoal\/40{background-color:rgb(71 67 64 / 0.4)}.bg-charcoal\/95{background-color:rgb(71 67 64 / 0.95)}.bg-dustyPink{--tw-bg-opacity:1;background-color:rgb(212 163 173 / var(--tw-bg-opacity, 1))}.bg-dustyPinkDark{--tw-bg-opacity:1;background-color:rgb(181 126 137 / var(--tw-bg-opacity, 1))}.bg-dustyPinkLight{--tw-bg-opacity:1;background-color:rgb(249 238 241 / var(--tw-bg-opacity, 1))}.bg-dustyPinkLight\/80{background-color:rgb(249 238 241 / 0.8)}.bg-ecru{--tw-bg-opacity:1;background-color:rgb(250 248 245 / var(--tw-bg-opacity, 1))}.bg-ecru\/60{background-color:rgb(250 248 245 / 0.6)}.bg-ecru\/80{background-color:rgb(250 248 245 / 0.8)}.bg-ecru\/95{background-color:rgb(250 248 245 / 0.95)}.bg-lavender{--tw-bg-opacity:1;background-color:rgb(180 167 199 / var(--tw-bg-opacity, 1))}.bg-lavenderDark{--tw-bg-opacity:1;background-color:rgb(142 127 166 / var(--tw-bg-opacity, 1))}.bg-lavenderLight{--tw-bg-opacity:1;background-color:rgb(242 239 247 / var(--tw-bg-opacity, 1))}.bg-sage{--tw-bg-opacity:1;background-color:rgb(158 176 150 / var(--tw-bg-opacity, 1))}.bg-sageDark{--tw-bg-opacity:1;background-color:rgb(120 142 111 / var(--tw-bg-opacity, 1))}.bg-sageLight{--tw-bg-opacity:1;background-color:rgb(239 244 236 / var(--tw-bg-opacity, 1))}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/95{background-color:rgb(255 255 255 / 0.95)}.p-1{padding:0.25rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-2{padding:0.5rem}.px-0\.5{padding-left:0.125rem;padding-right:0.125rem}.px-1{padding-left:0.25rem;padding-right:0.25rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.pb-2{padding-bottom:0.5rem}.pb-3{padding-bottom:0.75rem}.pb-4{padding-bottom:1rem}.pb-8{padding-bottom:2rem}.pl-9{padding-left:2.25rem}.pr-3{padding-right:0.75rem}.pt-0\.5{padding-top:0.125rem}.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.pt-3\.5{padding-top:0.875rem}.pt-4{padding-top:1rem}.text-center{text-align:center}.text-\[10\.5px\]{font-size:10.5px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.text-\[10px\]{font-size:10px}.font-bold{font-weight:700}.font-medium{font-weight:500}.leading-relaxed{line-height:1.625}.tracking-wider{letter-spacing:0.05em}.text-charcoal{--tw-text-opacity:1;color:rgb(71 67 64 / var(--tw-text-opacity, 1))}.text-dustyPinkDark{--tw-text-opacity:1;color:rgb(181 126 137 / var(--tw-text-opacity, 1))}.text-lavenderDark{--tw-text-opacity:1;color:rgb(142 127 166 / var(--tw-text-opacity, 1))}.text-sageDark{--tw-text-opacity:1;color:rgb(120 142 111 / var(--tw-text-opacity, 1))}.text-warmGray{--tw-text-opacity:1;color:rgb(138 130 124 / var(--tw-text-opacity, 1))}.text-warmGray\/90{color:rgb(138 130 124 / 0.9)}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-warmGray\/60{color:rgb(138 130 124 / 0.6)}.line-through{-webkit-text-decoration-line:line-through;text-decoration-line:line-through}.placeholder-warmGray\/60::placeholder{color:rgb(138 130 124 / 0.6)}.placeholder-warmGray\/70::placeholder{color:rgb(138 130 124 / 0.7)}.opacity-0{opacity:0}.opacity-60{opacity:0.6}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-nav{--tw-shadow:0 -4px 18px -2px rgba(92, 79, 70, 0.04);--tw-shadow-colored:0 -4px 18px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-soft{--tw-shadow:0 4px 18px -2px rgba(92, 79, 70, 0.05);--tw-shadow-colored:0 4px 18px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.ring-2{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.ring-dustyPinkDark{--tw-ring-opacity:1;--tw-ring-color:rgb(181 126 137 / var(--tw-ring-opacity, 1))}.ring-offset-2{--tw-ring-offset-width:2px}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-200{transition-duration:200ms}.hover\:bg-dustyPink\/30:hover{background-color:rgb(212 163 173 / 0.3)}.hover\:text-charcoal:hover{--tw-text-opacity:1;color:rgb(71 67 64 / var(--tw-text-opacity, 1))}.hover\:text-dustyPinkDark:hover{--tw-text-opacity:1;color:rgb(181 126 137 / var(--tw-text-opacity, 1))}.hover\:opacity-90:hover{opacity:0.9}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-2:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-dustyPink:focus{--tw-ring-opacity:1;--tw-ring-color:rgb(212 163 173 / var(--tw-ring-opacity, 1))}.focus\:ring-dustyPink\/60:focus{--tw-ring-color:rgb(212 163 173 / 0.6)}.focus\:ring-lavender:focus{--tw-ring-opacity:1;--tw-ring-color:rgb(180 167 199 / var(--tw-ring-opacity, 1))}.focus\:ring-lavender\/60:focus{--tw-ring-color:rgb(180 167 199 / 0.6)}.focus\:ring-sage\/60:focus{--tw-ring-color:rgb(158 176 150 / 0.6)}.active\:scale-95:active{--tw-scale-x:.95;--tw-scale-y:.95;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.active\:scale-\[0\.99\]:active{--tw-scale-x:0.99;--tw-scale-y:0.99;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@media (min-width: 640px){.sm\:items-center{align-items:center}.sm\:rounded-3xl{border-radius:1.5rem}}</style></head>
+<body class="flex justify-center">
+
+  <!-- アプリ本体コンテナ -->
+  <div class="app-container relative shadow-xl flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="sticky top-0 z-20 bg-ecru/95 backdrop-blur-md px-4 pt-3.5 pb-3 flex items-center justify-between border-b border-borderWarm/70">
+      <div class="min-w-0">
+        <p id="headerDate" class="text-[11px] text-warmGray tracking-wider font-medium">2026年12月15日 (火)</p>
+        <h1 id="headerTitle" class="text-lg font-bold text-charcoal flex items-center gap-2 mt-0.5 truncate">
+          後回しタスク
+        </h1>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- オフライン状態バッジ -->
+        <span id="networkStatus" class="hidden text-[11px] bg-lavenderLight text-lavenderDark font-bold px-2.5 py-1 rounded-full flex items-center gap-1">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="wifi-off" aria-hidden="true" class="lucide lucide-wifi-off w-3 h-3"><path d="M12 20h.01"></path><path d="M8.5 16.429a5 5 0 0 1 7 0"></path><path d="M5 12.859a10 10 0 0 1 5.17-2.69"></path><path d="M19 12.859a10 10 0 0 0-2.007-1.523"></path><path d="M2 8.82a15 15 0 0 1 4.177-2.643"></path><path d="M22 8.82a15 15 0 0 0-11.288-3.764"></path><path d="m2 2 20 20"></path></svg> オフライン
+        </span>
+
+        <!-- 設定・ホーム画面追加・バックアップボタン -->
+        <button onclick="openGuideModal()" aria-label="設定とホーム画面追加ガイド" class="w-9 h-9 rounded-full bg-white border border-borderWarm flex items-center justify-center text-warmGray hover:text-charcoal active:scale-95 transition shadow-soft">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="sparkles" aria-hidden="true" class="lucide lucide-sparkles w-4 h-4 text-dustyPinkDark"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- メインコンテンツエリア -->
+    <main class="flex-1 px-4 pt-4 w-full">
+
+      <!-- ==========================================
+           TAB 1: 後回しタスク (Procrastinated Tasks)
+      =========================================== -->
+      <section id="view-tasks" class="space-y-4">
+        <!-- リマインドバナー（3日以上経過 or 目標日超過） -->
+        <div id="overdueBanner" class="bg-dustyPinkLight border border-dustyPink/50 rounded-2xl p-3.5 flex items-start gap-3 shadow-soft">
+          <div class="w-8 h-8 rounded-full bg-dustyPinkDark text-white flex items-center justify-center shrink-0 mt-0.5">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="bell-ring" aria-hidden="true" class="lucide lucide-bell-ring w-4 h-4"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M22 8c0-2.3-.8-4.3-2-6"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path><path d="M4 2C2.8 3.7 2 5.7 2 8"></path></svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-xs font-bold text-charcoal">そろそろ向き合いたいタスクがあります</p>
+            <p id="overdueBannerText" class="text-[11px] text-warmGray mt-0.5 leading-relaxed">「衣替えのクリーニングを出しに行く」など 1 件がリマインド時期を迎えています。できることから少しずつ。</p>
+          </div>
+        </div>
+
+        <!-- タスク追加フォーム（iPhone横幅はみ出し防止済み） -->
+        <form onsubmit="addTask(event)" class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-2.5 w-full">
+          <div class="flex items-center gap-2 w-full">
+            <input type="text" id="taskInput" placeholder="つい後回しにしていることは？" required="" class="flex-1 min-w-0 text-sm bg-ecru/80 rounded-xl px-3 py-2.5 placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-dustyPink/60">
+            <button type="submit" class="shrink-0 whitespace-nowrap bg-dustyPinkDark hover:opacity-90 text-white rounded-xl px-3.5 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1 shadow-xs">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="plus" aria-hidden="true" class="lucide lucide-plus w-4 h-4"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> 追加
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-warmGray px-0.5">
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="calendar" aria-hidden="true" class="lucide lucide-calendar w-3.5 h-3.5 text-dustyPinkDark shrink-0"><path d="M8 2v3"></path><path d="M16 2v3"></path><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M3 9h18"></path></svg>
+              <span>目標日:</span>
+              <input type="date" id="taskDateInput" class="bg-ecru/60 rounded-lg px-2 py-0.5 text-charcoal font-medium text-xs focus:outline-none">
+            </label>
+            <span class="text-[10.5px] text-warmGray/90">※経過日数を自動記録</span>
+          </div>
+        </form>
+
+        <!-- フィルター切り替え & 一括削除 -->
+        <div class="flex items-center justify-between gap-2 px-0.5">
+          <div class="flex gap-1 bg-white p-1 rounded-xl border border-borderWarm/70 text-xs">
+            <button onclick="setTaskFilter('active')" id="filter-active" class="px-3 py-1 rounded-lg font-bold bg-dustyPinkLight text-dustyPinkDark transition">
+              未完了 <span id="activeTaskBadgeCount">(2)</span>
+            </button>
+            <button onclick="setTaskFilter('completed')" id="filter-completed" class="px-3 py-1 rounded-lg text-warmGray transition">
+              完了済み <span id="completedTaskBadgeCount">(0)</span>
+            </button>
+          </div>
+
+          <button onclick="clearCompletedTasks()" id="clearCompletedTasksBtn" class="hidden text-[11px] text-dustyPinkDark font-medium bg-dustyPinkLight/80 px-2.5 py-1.5 rounded-xl flex items-center gap-1 active:scale-95 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="trash-2" aria-hidden="true" class="lucide lucide-trash-2 w-3 h-3"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> 完了を一括削除
+          </button>
+        </div>
+
+        <!-- タスクリスト一覧 -->
+        <div id="taskList" class="space-y-2.5 pb-4">
+          <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-dustyPink flex items-center gap-3 transition">
+            <button onclick="toggleTask('t1')" aria-label="完了切り替え" class="w-6 h-6 rounded-full border-2 border-dustyPink flex items-center justify-center shrink-0 transition">
+              
+            </button>
+
+            <div onclick="openTaskEditModal('t1')" class="flex-1 min-w-0 cursor-pointer">
+              <p class="text-sm font-medium text-charcoal break-words">
+                衣替えのクリーニングを出しに行く
+              </p>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span class="text-[10px] px-2 py-0.5 rounded-full font-medium bg-dustyPinkLight text-dustyPinkDark font-bold">
+                  4日経過
+                </span>
+                
+              </div>
+            </div>
+
+            <button onclick="deleteTask('t1')" aria-label="削除" class="p-2 text-warmGray/60 hover:text-dustyPinkDark shrink-0 transition">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="trash-2" aria-hidden="true" class="lucide lucide-trash-2 w-4 h-4"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            </button>
+          </div>
+        
+          <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 flex items-center gap-3 transition">
+            <button onclick="toggleTask('t2')" aria-label="完了切り替え" class="w-6 h-6 rounded-full border-2 border-dustyPink flex items-center justify-center shrink-0 transition">
+              
+            </button>
+
+            <div onclick="openTaskEditModal('t2')" class="flex-1 min-w-0 cursor-pointer">
+              <p class="text-sm font-medium text-charcoal break-words">
+                歯医者の定期検診を予約する
+              </p>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span class="text-[10px] px-2 py-0.5 rounded-full font-medium bg-ecru text-warmGray">
+                  1日経過
+                </span>
+                
+              </div>
+            </div>
+
+            <button onclick="deleteTask('t2')" aria-label="削除" class="p-2 text-warmGray/60 hover:text-dustyPinkDark shrink-0 transition">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="trash-2" aria-hidden="true" class="lucide lucide-trash-2 w-4 h-4"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           TAB 2: メモ帳 (Notepad with Color Tags)
+      =========================================== -->
+      <section id="view-notes" class="hidden space-y-4">
+        <!-- 検索バー ＆ 新規メモボタン -->
+        <div class="flex items-center gap-2 w-full">
+          <div class="relative flex-1 min-w-0">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="search" aria-hidden="true" class="lucide lucide-search w-4 h-4 text-warmGray absolute left-3 top-1/2 -translate-y-1/2"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></svg>
+            <input type="text" id="noteSearchInput" oninput="renderNotes()" placeholder="メモを検索..." class="w-full bg-white border border-borderWarm/80 rounded-2xl pl-9 pr-3 py-2.5 text-sm placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/60 shadow-soft">
+          </div>
+          <button onclick="openNoteEditor()" class="shrink-0 whitespace-nowrap bg-lavenderDark hover:opacity-90 text-white rounded-2xl px-4 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-soft">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="pen-line" aria-hidden="true" class="lucide lucide-pen-line w-4 h-4"><path d="M13 21h8"></path><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path></svg> 書く
+          </button>
+        </div>
+
+        <!-- メモ一覧 -->
+        <div id="notesList" class="grid grid-cols-1 gap-3 pb-4">
+          <div onclick="openNoteEditor('n1')" class="bg-white rounded-2xl p-4 shadow-soft border border-borderWarm/80 border-l-4 border-l-dustyPink active:scale-[0.99] transition cursor-pointer space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-charcoal truncate">カフェで読みたい本リスト</h3>
+              <span class="text-[10px] text-warmGray shrink-0">12/15 20:04</span>
+            </div>
+            <p class="text-xs text-warmGray line-clamp-2 whitespace-pre-line leading-relaxed">
+              ・暮らしの手帖 最新号
+・週末に作りたい季節のスープレシピ
+
+落ち着く時間にゆっくり読む。
+            </p>
+          </div>
+        
+          <div onclick="openNoteEditor('n2')" class="bg-white rounded-2xl p-4 shadow-soft border border-borderWarm/80 border-l-4 border-l-sage active:scale-[0.99] transition cursor-pointer space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-charcoal truncate">お部屋の模様替えアイデア</h3>
+              <span class="text-[10px] text-warmGray shrink-0">12/14 20:04</span>
+            </div>
+            <p class="text-xs text-warmGray line-clamp-2 whitespace-pre-line leading-relaxed">
+              ベッドサイドに間接照明を置く。
+リネン素材のカーテンに変えると朝の光が柔らかくなりそう。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           TAB 3: 買い物リスト (Shopping List)
+      =========================================== -->
+      <section id="view-shopping" class="hidden space-y-4">
+        <!-- クイック追加フォーム（iPhone横幅はみ出し防止済み） -->
+        <form onsubmit="addShoppingItem(event)" class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-2.5 w-full">
+          <div class="flex items-center gap-2 w-full">
+            <input type="text" id="shoppingInput" placeholder="買うもの（例：牛乳、洗剤）" required="" class="flex-1 min-w-0 text-sm bg-ecru/80 rounded-xl px-3 py-2.5 placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-sage/60">
+            <button type="submit" class="shrink-0 whitespace-nowrap bg-sageDark hover:opacity-90 text-white rounded-xl px-3.5 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1 shadow-xs">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="plus" aria-hidden="true" class="lucide lucide-plus w-4 h-4"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg> 追加
+            </button>
+          </div>
+
+          <!-- 追加時の分類タグ選択 -->
+          <div class="flex items-center gap-1.5 pt-0.5 flex-wrap" id="categorySelector">
+            <span class="text-[11px] text-warmGray mr-0.5">分類:</span>
+            <button type="button" onclick="selectShoppingCategory('食材')" data-cat="食材" class="cat-pill text-xs px-3 py-1 rounded-full font-bold bg-sageDark text-white transition">食材</button>
+            <button type="button" onclick="selectShoppingCategory('日用品')" data-cat="日用品" class="cat-pill text-xs px-3 py-1 rounded-full font-medium bg-ecru text-warmGray transition">日用品</button>
+            <button type="button" onclick="selectShoppingCategory('その他')" data-cat="その他" class="cat-pill text-xs px-3 py-1 rounded-full font-medium bg-ecru text-warmGray transition">その他</button>
+          </div>
+        </form>
+
+        <!-- カテゴリ絞り込み & 一括削除バー -->
+        <div class="flex items-center justify-between gap-2 flex-wrap px-0.5">
+          <div class="flex items-center gap-1 bg-white p-1 rounded-xl border border-borderWarm/70 text-[11px]">
+            <button onclick="setShoppingFilter('すべて')" data-filter="すべて" class="shop-filter-btn px-2.5 py-1 rounded-lg font-bold bg-sageLight text-sageDark transition">すべて</button>
+            <button onclick="setShoppingFilter('食材')" data-filter="食材" class="shop-filter-btn px-2.5 py-1 rounded-lg text-warmGray transition">食材</button>
+            <button onclick="setShoppingFilter('日用品')" data-filter="日用品" class="shop-filter-btn px-2.5 py-1 rounded-lg text-warmGray transition">日用品</button>
+            <button onclick="setShoppingFilter('その他')" data-filter="その他" class="shop-filter-btn px-2.5 py-1 rounded-lg text-warmGray transition">その他</button>
+          </div>
+
+          <button onclick="clearCheckedShopping()" id="clearCheckedBtn" class="text-[11px] text-dustyPinkDark font-medium flex items-center gap-1 bg-dustyPinkLight/80 px-2.5 py-1.5 rounded-xl active:scale-95 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="trash-2" aria-hidden="true" class="lucide lucide-trash-2 w-3 h-3"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> 済みを削除
+          </button>
+        </div>
+
+        <div class="px-1">
+          <span id="shoppingCountLabel" class="text-xs text-warmGray">残り 2 点</span>
+        </div>
+
+        <!-- 買い物アイテム一覧 -->
+        <div id="shoppingList" class="space-y-2 pb-4">
+        <div onclick="toggleShoppingItem('s1')" class="bg-white rounded-2xl px-4 py-3 shadow-soft border border-borderWarm/80 flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition ">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-5 h-5 rounded-lg border-2 border-sage flex items-center justify-center shrink-0">
+              
+            </div>
+            <span class="text-sm text-charcoal font-medium truncate">
+              豆乳（無調整）
+            </span>
+          </div>
+          <span class="text-[10px] px-2.5 py-0.5 rounded-full shrink-0 font-bold bg-sageLight text-sageDark">
+            食材
+          </span>
+        </div>
+      
+        <div onclick="toggleShoppingItem('s2')" class="bg-white rounded-2xl px-4 py-3 shadow-soft border border-borderWarm/80 flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition ">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-5 h-5 rounded-lg border-2 border-sage flex items-center justify-center shrink-0">
+              
+            </div>
+            <span class="text-sm text-charcoal font-medium truncate">
+              ハンドソープ詰め替え
+            </span>
+          </div>
+          <span class="text-[10px] px-2.5 py-0.5 rounded-full shrink-0 font-bold bg-dustyPinkLight text-dustyPinkDark">
+            日用品
+          </span>
+        </div>
+      
+        <div onclick="toggleShoppingItem('s3')" class="bg-white rounded-2xl px-4 py-3 shadow-soft border border-borderWarm/80 flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition opacity-60">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-5 h-5 rounded-lg border-2 bg-sageDark border-sageDark text-white animate-check flex items-center justify-center shrink-0">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="check" aria-hidden="true" class="lucide lucide-check w-3.5 h-3.5"><path d="M20 6 9 17l-5-5"></path></svg>
+            </div>
+            <span class="text-sm line-through text-warmGray truncate">
+              ハーブティー
+            </span>
+          </div>
+          <span class="text-[10px] px-2.5 py-0.5 rounded-full shrink-0 font-bold bg-lavenderLight text-lavenderDark">
+            その他
+          </span>
+        </div>
+      </div>
+      </section>
+
+    </main>
+
+    <!-- ==========================================
+         下部タブナビゲーション (Bottom Tab Bar)
+    =========================================== -->
+    <nav class="bottom-nav fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] bg-white/95 backdrop-blur-md border-t border-borderWarm/80 shadow-nav z-30 px-6 pt-2 flex justify-around items-center">
+      <button onclick="switchTab('tasks')" id="tab-tasks" class="nav-btn flex flex-col items-center justify-center w-24 py-1 rounded-2xl text-dustyPinkDark transition">
+        <div class="relative">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="clock-4" aria-hidden="true" class="lucide lucide-clock-4 w-5 h-5"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+          <span id="tabTaskBadge" class="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-dustyPinkDark"></span>
+        </div>
+        <span class="text-[11px] font-bold mt-1">後回しタスク</span>
+      </button>
+
+      <button onclick="switchTab('notes')" id="tab-notes" class="nav-btn flex flex-col items-center justify-center w-24 py-1 rounded-2xl text-warmGray transition">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="notebook-pen" aria-hidden="true" class="lucide lucide-notebook-pen w-5 h-5"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"></path><path d="M2 6h4"></path><path d="M2 10h4"></path><path d="M2 14h4"></path><path d="M2 18h4"></path><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"></path></svg>
+        <span class="text-[11px] font-medium mt-1">メモ帳</span>
+      </button>
+
+      <button onclick="switchTab('shopping')" id="tab-shopping" class="nav-btn flex flex-col items-center justify-center w-24 py-1 rounded-2xl text-warmGray transition">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="shopping-bag" aria-hidden="true" class="lucide lucide-shopping-bag w-5 h-5"><path d="M16 10a4 4 0 0 1-8 0"></path><path d="M3.103 6.034h17.794"></path><path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"></path></svg>
+        <span class="text-[11px] font-medium mt-1">買い物リスト</span>
+      </button>
+    </nav>
+
+    <!-- ==========================================
+         モーダル1: タスク編集モーダル
+    =========================================== -->
+    <div id="taskEditModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm">
+          <h2 class="text-base font-bold text-charcoal">タスクを編集</h2>
+          <button onclick="closeTaskEditModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="x" aria-hidden="true" class="lucide lucide-x w-4 h-4"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+          </button>
+        </div>
+
+        <form onsubmit="saveEditedTask(event)" class="space-y-3.5 pt-4">
+          <input type="hidden" id="editTaskId">
+          <div>
+            <label class="text-xs font-bold text-warmGray block mb-1">タスク内容</label>
+            <input type="text" id="editTaskTitle" required="" class="w-full bg-white rounded-2xl px-4 py-3 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-dustyPink">
+          </div>
+          <div>
+            <label class="text-xs font-bold text-warmGray block mb-1">目標日（任意）</label>
+            <input type="date" id="editTaskDate" class="w-full bg-white rounded-2xl px-4 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-dustyPink">
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" onclick="closeTaskEditModal()" class="px-4 py-2.5 rounded-xl text-xs font-medium bg-white text-warmGray border border-borderWarm">
+              キャンセル
+            </button>
+            <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold bg-dustyPinkDark text-white shadow-xs">
+              保存する
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         モーダル2: メモ作成・編集エディタ（カラータグ＆文字数付き）
+    =========================================== -->
+    <div id="noteModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[90dvh] flex flex-col">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm">
+          <h2 id="noteModalTitle" class="text-base font-bold text-charcoal">新しいメモ</h2>
+          <button onclick="closeNoteEditor()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="x" aria-hidden="true" class="lucide lucide-x w-4 h-4"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+          </button>
+        </div>
+
+        <form onsubmit="saveNote(event)" class="flex-1 flex flex-col gap-3 pt-3.5 overflow-y-auto">
+          <input type="hidden" id="editNoteId">
+
+          <!-- カラータグ選択 -->
+          <div class="flex items-center justify-between bg-white px-3.5 py-2 rounded-2xl border border-borderWarm/70">
+            <span class="text-xs font-medium text-warmGray">カラーラベル</span>
+            <div class="flex items-center gap-2.5" id="noteColorSelector">
+              <button type="button" onclick="selectNoteColor('pink')" data-color="pink" aria-label="ダスティピンク" class="note-color-btn w-6 h-6 rounded-full bg-dustyPink ring-2 ring-offset-2 ring-dustyPinkDark transition"></button>
+              <button type="button" onclick="selectNoteColor('lavender')" data-color="lavender" aria-label="ラベンダー" class="note-color-btn w-6 h-6 rounded-full bg-lavender transition"></button>
+              <button type="button" onclick="selectNoteColor('sage')" data-color="sage" aria-label="セージグリーン" class="note-color-btn w-6 h-6 rounded-full bg-sage transition"></button>
+            </div>
+          </div>
+
+          <input type="text" id="noteTitleInput" placeholder="タイトル（例：美容室の予約メモ）" required="" class="w-full bg-white rounded-2xl px-4 py-3 text-sm font-bold text-charcoal placeholder-warmGray/60 border border-borderWarm/80 focus:outline-none focus:ring-2 focus:ring-lavender">
+
+          <div class="relative flex-1 flex flex-col">
+            <textarea id="noteBodyInput" rows="7" oninput="updateNoteCharCount()" placeholder="自由に書き留めておきましょう..." class="w-full flex-1 bg-white rounded-2xl p-4 pb-8 text-sm text-charcoal leading-relaxed placeholder-warmGray/60 border border-borderWarm/80 focus:outline-none focus:ring-2 focus:ring-lavender resize-none"></textarea>
+            <span id="noteCharCount" class="absolute bottom-2.5 right-3.5 text-[11px] text-warmGray">0 文字</span>
+          </div>
+
+          <div class="flex items-center justify-between pt-1 pb-2">
+            <button type="button" id="deleteNoteBtn" onclick="deleteCurrentNote()" class="hidden text-xs text-dustyPinkDark font-medium px-3 py-2.5 rounded-xl bg-dustyPinkLight/80 flex items-center gap-1">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="trash-2" aria-hidden="true" class="lucide lucide-trash-2 w-3.5 h-3.5"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> 削除
+            </button>
+            <div class="flex gap-2 ml-auto">
+              <button type="button" onclick="closeNoteEditor()" class="px-4 py-2.5 rounded-xl text-xs font-medium bg-white text-warmGray border border-borderWarm">
+                キャンセル
+              </button>
+              <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold bg-lavenderDark text-white shadow-xs active:scale-95 transition">
+                保存する
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         モーダル3: 実用化ガイド・データ管理・ダウンロード
+    =========================================== -->
+    <div id="guideModal" class="fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[88dvh] overflow-y-auto">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm">
+          <h2 class="text-base font-bold text-charcoal flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="sparkles" aria-hidden="true" class="lucide lucide-sparkles w-4 h-4 text-dustyPinkDark"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"></path><path d="M20 2v4"></path><path d="M22 4h-4"></path><circle cx="4" cy="20" r="2"></circle></svg>
+            設定・iPhoneアプリ化ガイド
+          </h2>
+          <button onclick="closeGuideModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="x" aria-hidden="true" class="lucide lucide-x w-4 h-4"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+          </button>
+        </div>
+
+        <div class="space-y-3.5 pt-4 text-xs leading-relaxed text-charcoal">
+          <!-- 1. ホーム画面に追加 -->
+          <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2">
+            <p class="font-bold text-sm text-dustyPinkDark flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="smartphone" aria-hidden="true" class="lucide lucide-smartphone w-4 h-4"><rect x="6" y="2" width="12" height="20" rx="2" ry="2"></rect><path d="M12 18h.01"></path></svg> 1. iPhoneホーム画面から起動する方法
+            </p>
+            <ol class="list-decimal list-inside space-y-1 text-warmGray">
+              <li>このページを <strong class="text-charcoal">Safari</strong> で開きます。</li>
+              <li>画面下の <strong class="text-charcoal">共有ボタン（□に↑）</strong> をタップします。</li>
+              <li><strong class="text-charcoal">「ホーム画面に追加」</strong> を選び、右上の「追加」を押すと専用アイコンで全画面起動できます。</li>
+            </ol>
+          </div>
+
+          <!-- 2. サンプルデータ削除（使い始め用） -->
+          <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2.5">
+            <p class="font-bold text-sm text-charcoal flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="eraser" aria-hidden="true" class="lucide lucide-eraser w-4 h-4 text-dustyPinkDark"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"></path><path d="m5.082 11.09 8.828 8.828"></path></svg> 2. データの初期化
+            </p>
+            <p class="text-warmGray">
+              最初に入っているサンプルデータを消去して、まっさらな状態から使い始められます。
+            </p>
+            <button onclick="clearAllDataToStart()" class="w-full bg-dustyPinkLight hover:bg-dustyPink/30 text-dustyPinkDark font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="trash-2" aria-hidden="true" class="lucide lucide-trash-2 w-4 h-4"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg> サンプルデータをすべて消去して使い始める
+            </button>
+          </div>
+
+          <!-- 3. データバックアップ（JSON書き出し・読み込み） -->
+          <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2.5">
+            <p class="font-bold text-sm text-sageDark flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="shield-check" aria-hidden="true" class="lucide lucide-shield-check w-4 h-4"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg> 3. データのバックアップ・復元
+            </p>
+            <p class="text-warmGray">
+              データはiPhone内に自動保存されますが、機種変更や万が一のためにバックアップファイルを保存できます。
+            </p>
+            <div class="flex gap-2">
+              <button onclick="exportBackupJson()" class="flex-1 bg-sageLight text-sageDark font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="download" aria-hidden="true" class="lucide lucide-download w-3.5 h-3.5"><path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path></svg> 書き出し
+              </button>
+              <label class="flex-1 bg-ecru text-charcoal font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition border border-borderWarm">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="upload" aria-hidden="true" class="lucide lucide-upload w-3.5 h-3.5"><path d="M12 3v12"></path><path d="m17 8-5-5-5 5"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path></svg> 読み込み
+                <input type="file" accept=".json" onchange="importBackupJson(event)" class="hidden">
+              </label>
+            </div>
+          </div>
+
+          <!-- 4. 完成版HTMLダウンロード -->
+          <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2.5">
+            <p class="font-bold text-sm text-lavenderDark flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="file-code-2" aria-hidden="true" class="lucide lucide-file-code-2 w-4 h-4"><path d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="m5 16-3 3 3 3"></path><path d="m9 22 3-3-3-3"></path></svg> 4. 完成版ファイルの保存
+            </p>
+            <p class="text-warmGray">
+              1つのHTMLファイルとして保存できます。GitHub Pages や Netlify などの無料サービスに置くと、ご自身専用のURLで永続的にオフライン利用できます。
+            </p>
+            <button onclick="downloadHtmlFile()" class="w-full bg-dustyPinkDark text-white font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition shadow-xs">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-lucide="download" aria-hidden="true" class="lucide lucide-download w-4 h-4"><path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path></svg> 完成版 index.html をダウンロード
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         確認ダイアログ（alert/confirm代替のカスタムUI）
+    =========================================== -->
+    <div id="confirmDialog" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center px-6">
+      <div class="animate-fade-up bg-white w-full max-w-[330px] rounded-3xl p-5 shadow-2xl border border-borderWarm text-center space-y-4">
+        <p id="confirmMessage" class="text-sm font-bold text-charcoal leading-relaxed"></p>
+        <div class="flex gap-2">
+          <button onclick="closeConfirm(false)" class="flex-1 py-2.5 rounded-xl text-xs font-medium bg-ecru text-warmGray">やめる</button>
+          <button onclick="closeConfirm(true)" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-dustyPinkDark text-white">実行する</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- トースト通知 -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200">
+      <div id="toastText" class="bg-charcoal/95 text-white text-xs px-4 py-2 rounded-full shadow-lg whitespace-nowrap"></div>
+    </div>
+
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. 動的PWAアプリアイコン & Manifest生成
+    // ==========================================
+    function setupPwaAssets() {
+      // くすみカラーの可愛いSVGアイコンを生成
+      const svgIcon = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+          <rect width="512" height="512" rx="112" fill="#FAF8F5"/>
+          <circle cx="256" cy="256" r="185" fill="#F9EEF1"/>
+          <path d="M256 150c-35 0-62 28-62 62 0 48 62 110 62 110s62-62 62-110c0-34-27-62-62-62z" fill="#D4A3AD"/>
+          <circle cx="256" cy="212" r="22" fill="#FAF8F5"/>
+          <path d="M185 335c22 22 48 33 71 33s49-11 71-33" stroke="#9EB096" stroke-width="20" stroke-linecap="round" fill="none"/>
+        </svg>
+      `.trim();
+
+      const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
+      document.getElementById('appleTouchIcon').setAttribute('href', iconUrl);
+
+      // Web App Manifestを動的に生成してリンク
+      const manifest = {
+        name: '生活を整えるアプリ - Kusumi Life',
+        short_name: 'Kusumi Life',
+        description: '後回しタスク・メモ・買い物リストをひとつにまとめた生活管理アプリ',
+        start_url: './',
+        display: 'standalone',
+        background_color: '#FAF8F5',
+        theme_color: '#FAF8F5',
+        icons: [
+          {
+            src: iconUrl,
+            sizes: '512x512',
+            type: 'image/svg+xml',
+            purpose: 'any maskable'
+          }
+        ]
+      };
+
+      const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+      document.getElementById('appManifest').setAttribute('href', URL.createObjectURL(manifestBlob));
+    }
+
+    // ==========================================
+    // 2. データ管理 & 初期サンプルデータ (LocalStorage)
+    // ==========================================
+    const STORAGE_KEYS = {
+      TASKS: 'kusumi_app_tasks_v2',
+      NOTES: 'kusumi_app_notes_v2',
+      SHOPPING: 'kusumi_app_shopping_v2',
+      INITIALIZED: 'kusumi_app_init_v2'
+    };
+
+    let state = {
+      currentTab: 'tasks',
+      taskFilter: 'active',
+      selectedCategory: '食材',
+      shoppingFilter: 'すべて',
+      selectedNoteColor: 'pink',
+      tasks: [],
+      notes: [],
+      shopping: []
+    };
+
+    function initData() {
+      const isInit = localStorage.getItem(STORAGE_KEYS.INITIALIZED);
+      if (!isInit) {
+        const now = Date.now();
+        const fourDaysAgo = now - (4 * 24 * 60 * 60 * 1000);
+        const oneDayAgo = now - (1 * 24 * 60 * 60 * 1000);
+
+        state.tasks = [
+          {
+            id: 't1',
+            title: '衣替えのクリーニングを出しに行く',
+            createdAt: fourDaysAgo,
+            targetDate: '',
+            completed: false
+          },
+          {
+            id: 't2',
+            title: '歯医者の定期検診を予約する',
+            createdAt: oneDayAgo,
+            targetDate: '',
+            completed: false
+          }
+        ];
+
+        state.notes = [
+          {
+            id: 'n1',
+            title: 'カフェで読みたい本リスト',
+            body: '・暮らしの手帖 最新号\n・週末に作りたい季節のスープレシピ\n\n落ち着く時間にゆっくり読む。',
+            color: 'pink',
+            updatedAt: now
+          },
+          {
+            id: 'n2',
+            title: 'お部屋の模様替えアイデア',
+            body: 'ベッドサイドに間接照明を置く。\nリネン素材のカーテンに変えると朝の光が柔らかくなりそう。',
+            color: 'sage',
+            updatedAt: oneDayAgo
+          }
+        ];
+
+        state.shopping = [
+          { id: 's1', name: '豆乳（無調整）', category: '食材', checked: false },
+          { id: 's2', name: 'ハンドソープ詰め替え', category: '日用品', checked: false },
+          { id: 's3', name: 'ハーブティー', category: 'その他', checked: true }
+        ];
+
+        saveAll();
+        localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+      } else {
+        state.tasks = JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || '[]');
+        state.notes = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTES) || '[]');
+        state.shopping = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPPING) || '[]');
+      }
+    }
+
+    function saveAll() {
+      localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(state.tasks));
+      localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(state.notes));
+      localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(state.shopping));
+    }
+
+    // ==========================================
+    // 3. 共通ユーティリティ
+    // ==========================================
+    function formatHeaderDate() {
+      const d = new Date();
+      const days = ['日', '月', '火', '水', '木', '金', '土'];
+      return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 (${days[d.getDay()]})`;
+    }
+
+    function getDaysElapsed(timestamp) {
+      const diff = Date.now() - timestamp;
+      return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
+    }
+
+    function isTargetDateOverdue(targetDateStr) {
+      if (!targetDateStr) return false;
+      const todayStr = new Date().toISOString().split('T')[0];
+      return targetDateStr < todayStr;
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      toast.classList.remove('opacity-0');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toast.classList.add('opacity-0'), 2200);
+    }
+
+    let confirmResolver = null;
+    function askConfirm(message) {
+      document.getElementById('confirmMessage').textContent = message;
+      document.getElementById('confirmDialog').classList.remove('hidden');
+      return new Promise(resolve => {
+        confirmResolver = resolve;
+      });
+    }
+
+    function closeConfirm(result) {
+      document.getElementById('confirmDialog').classList.add('hidden');
+      if (confirmResolver) confirmResolver(result);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    // ==========================================
+    // 4. タブ切り替え
+    // ==========================================
+    function switchTab(tabName) {
+      state.currentTab = tabName;
+
+      ['tasks', 'notes', 'shopping'].forEach(t => {
+        const view = document.getElementById(`view-${t}`);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tabName) {
+          view.classList.remove('hidden');
+          btn.classList.remove('text-warmGray');
+          btn.classList.add(t === 'tasks' ? 'text-dustyPinkDark' : t === 'notes' ? 'text-lavenderDark' : 'text-sageDark');
+          btn.querySelector('span').classList.add('font-bold');
+        } else {
+          view.classList.add('hidden');
+          btn.className = 'nav-btn flex flex-col items-center justify-center w-24 py-1 rounded-2xl text-warmGray transition';
+          btn.querySelector('span').classList.remove('font-bold');
+        }
+      });
+
+      const titles = {
+        tasks: '後回しタスク',
+        notes: 'メモ帳',
+        shopping: '買い物リスト'
+      };
+      document.getElementById('headerTitle').textContent = titles[tabName];
+    }
+
+    // ==========================================
+    // 5. 後回しタスク機能（追加・完了・編集・削除・リマインド）
+    // ==========================================
+    function addTask(e) {
+      e.preventDefault();
+      const input = document.getElementById('taskInput');
+      const dateInput = document.getElementById('taskDateInput');
+      const title = input.value.trim();
+      if (!title) return;
+
+      state.tasks.unshift({
+        id: 't_' + Date.now(),
+        title,
+        createdAt: Date.now(),
+        targetDate: dateInput.value,
+        completed: false
+      });
+
+      input.value = '';
+      dateInput.value = '';
+      saveAll();
+      renderTasks();
+      showToast('タスクを追加しました');
+    }
+
+    function toggleTask(id) {
+      const task = state.tasks.find(t => t.id === id);
+      if (task) {
+        task.completed = !task.completed;
+        saveAll();
+        renderTasks();
+        if (task.completed) showToast('おつかれさまでした！完了しました');
+      }
+    }
+
+    function openTaskEditModal(id) {
+      const task = state.tasks.find(t => t.id === id);
+      if (!task) return;
+      document.getElementById('editTaskId').value = task.id;
+      document.getElementById('editTaskTitle').value = task.title;
+      document.getElementById('editTaskDate').value = task.targetDate || '';
+      document.getElementById('taskEditModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeTaskEditModal() {
+      document.getElementById('taskEditModal').classList.add('hidden');
+    }
+
+    function saveEditedTask(e) {
+      e.preventDefault();
+      const id = document.getElementById('editTaskId').value;
+      const title = document.getElementById('editTaskTitle').value.trim();
+      const targetDate = document.getElementById('editTaskDate').value;
+      if (!title) return;
+
+      const task = state.tasks.find(t => t.id === id);
+      if (task) {
+        task.title = title;
+        task.targetDate = targetDate;
+        saveAll();
+        renderTasks();
+        showToast('タスクを更新しました');
+      }
+      closeTaskEditModal();
+    }
+
+    async function deleteTask(id) {
+      const ok = await askConfirm('このタスクを削除しますか？');
+      if (!ok) return;
+      state.tasks = state.tasks.filter(t => t.id !== id);
+      saveAll();
+      renderTasks();
+      showToast('削除しました');
+    }
+
+    async function clearCompletedTasks() {
+      const ok = await askConfirm('完了済みのタスクをすべて削除しますか？');
+      if (!ok) return;
+      state.tasks = state.tasks.filter(t => !t.completed);
+      saveAll();
+      renderTasks();
+      showToast('完了タスクを一括削除しました');
+    }
+
+    function setTaskFilter(filter) {
+      state.taskFilter = filter;
+      const activeBtn = document.getElementById('filter-active');
+      const compBtn = document.getElementById('filter-completed');
+
+      if (filter === 'active') {
+        activeBtn.className = 'px-3 py-1 rounded-lg font-bold bg-dustyPinkLight text-dustyPinkDark transition';
+        compBtn.className = 'px-3 py-1 rounded-lg text-warmGray transition';
+      } else {
+        compBtn.className = 'px-3 py-1 rounded-lg font-bold bg-dustyPinkLight text-dustyPinkDark transition';
+        activeBtn.className = 'px-3 py-1 rounded-lg text-warmGray transition';
+      }
+      renderTasks();
+    }
+
+    function renderTasks() {
+      const listEl = document.getElementById('taskList');
+      const activeTasks = state.tasks.filter(t => !t.completed);
+      const completedTasks = state.tasks.filter(t => t.completed);
+      const filtered = state.taskFilter === 'active' ? activeTasks : completedTasks;
+
+      // 件数バッジ更新
+      document.getElementById('activeTaskBadgeCount').textContent = `(${activeTasks.length})`;
+      document.getElementById('completedTaskBadgeCount').textContent = `(${completedTasks.length})`;
+
+      // 完了済み一括削除ボタンの表示制御
+      const clearBtn = document.getElementById('clearCompletedTasksBtn');
+      if (state.taskFilter === 'completed' && completedTasks.length > 0) {
+        clearBtn.classList.remove('hidden');
+      } else {
+        clearBtn.classList.add('hidden');
+      }
+
+      // リマインド対象の抽出（3日以上経過 OR 目標日を過ぎている）
+      const remindTasks = activeTasks.filter(t => getDaysElapsed(t.createdAt) >= 3 || isTargetDateOverdue(t.targetDate));
+      const banner = document.getElementById('overdueBanner');
+      const badge = document.getElementById('tabTaskBadge');
+
+      if (remindTasks.length > 0) {
+        banner.classList.remove('hidden');
+        badge.classList.remove('hidden');
+        document.getElementById('overdueBannerText').textContent =
+          `「${remindTasks[0].title}」など ${remindTasks.length} 件がリマインド時期を迎えています。できることから少しずつ。`;
+      } else {
+        banner.classList.add('hidden');
+        badge.classList.add('hidden');
+      }
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-10 text-warmGray text-xs bg-white/70 rounded-2xl border border-dashed border-borderWarm">
+            ${state.taskFilter === 'active' ? '後回しにしているタスクはありません ✨' : '完了済みのタスクはまだありません'}
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(task => {
+        const days = getDaysElapsed(task.createdAt);
+        const dateOverdue = !task.completed && isTargetDateOverdue(task.targetDate);
+        const isRemind = !task.completed && (days >= 3 || dateOverdue);
+        const badgeText = days === 0 ? '今日' : `${days}日経過`;
+
+        return `
+          <div class="bg-white rounded-2xl p-3.5 shadow-soft border ${isRemind ? 'border-dustyPink' : 'border-borderWarm/80'} flex items-center gap-3 transition">
+            <button onclick="toggleTask('${task.id}')" aria-label="完了切り替え"
+              class="w-6 h-6 rounded-full border-2 ${task.completed ? 'bg-dustyPinkDark border-dustyPinkDark text-white animate-check' : 'border-dustyPink'} flex items-center justify-center shrink-0 transition">
+              ${task.completed ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+            </button>
+
+            <div onclick="openTaskEditModal('${task.id}')" class="flex-1 min-w-0 cursor-pointer">
+              <p class="text-sm font-medium ${task.completed ? 'line-through text-warmGray' : 'text-charcoal'} break-words">
+                ${escapeHtml(task.title)}
+              </p>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span class="text-[10px] px-2 py-0.5 rounded-full font-medium ${isRemind ? 'bg-dustyPinkLight text-dustyPinkDark font-bold' : 'bg-ecru text-warmGray'}">
+                  ${badgeText}
+                </span>
+                ${task.targetDate ? `
+                  <span class="text-[10px] px-2 py-0.5 rounded-full flex items-center gap-1 ${dateOverdue ? 'bg-dustyPinkLight text-dustyPinkDark font-bold' : 'bg-ecru text-warmGray'}">
+                    <i data-lucide="calendar" class="w-2.5 h-2.5"></i> 目標: ${task.targetDate}
+                  </span>
+                ` : ''}
+              </div>
+            </div>
+
+            <button onclick="deleteTask('${task.id}')" aria-label="削除" class="p-2 text-warmGray/60 hover:text-dustyPinkDark shrink-0 transition">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    // ==========================================
+    // 6. メモ帳機能（カラーラベル＆文字数カウント付き）
+    // ==========================================
+    function selectNoteColor(color) {
+      state.selectedNoteColor = color;
+      const ringMap = {
+        pink: 'ring-2 ring-offset-2 ring-dustyPinkDark',
+        lavender: 'ring-2 ring-offset-2 ring-lavenderDark',
+        sage: 'ring-2 ring-offset-2 ring-sageDark'
+      };
+      document.querySelectorAll('.note-color-btn').forEach(btn => {
+        const c = btn.dataset.color;
+        btn.className = `note-color-btn w-6 h-6 rounded-full transition ${
+          c === 'pink' ? 'bg-dustyPink' : c === 'lavender' ? 'bg-lavender' : 'bg-sage'
+        } ${c === color ? ringMap[c] : ''}`;
+      });
+    }
+
+    function updateNoteCharCount() {
+      const len = document.getElementById('noteBodyInput').value.length;
+      document.getElementById('noteCharCount').textContent = `${len} 文字`;
+    }
+
+    function openNoteEditor(noteId = null) {
+      const modal = document.getElementById('noteModal');
+      const deleteBtn = document.getElementById('deleteNoteBtn');
+
+      if (noteId) {
+        const note = state.notes.find(n => n.id === noteId);
+        if (!note) return;
+        document.getElementById('noteModalTitle').textContent = 'メモを編集';
+        document.getElementById('editNoteId').value = note.id;
+        document.getElementById('noteTitleInput').value = note.title;
+        document.getElementById('noteBodyInput').value = note.body;
+        selectNoteColor(note.color || 'pink');
+        deleteBtn.classList.remove('hidden');
+      } else {
+        document.getElementById('noteModalTitle').textContent = '新しいメモ';
+        document.getElementById('editNoteId').value = '';
+        document.getElementById('noteTitleInput').value = '';
+        document.getElementById('noteBodyInput').value = '';
+        selectNoteColor('pink');
+        deleteBtn.classList.add('hidden');
+      }
+
+      updateNoteCharCount();
+      modal.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeNoteEditor() {
+      document.getElementById('noteModal').classList.add('hidden');
+    }
+
+    function saveNote(e) {
+      e.preventDefault();
+      const id = document.getElementById('editNoteId').value;
+      const title = document.getElementById('noteTitleInput').value.trim();
+      const body = document.getElementById('noteBodyInput').value;
+      if (!title) return;
+
+      if (id) {
+        const idx = state.notes.findIndex(n => n.id === id);
+        if (idx !== -1) {
+          state.notes[idx] = {
+            ...state.notes[idx],
+            title,
+            body,
+            color: state.selectedNoteColor,
+            updatedAt: Date.now()
+          };
+        }
+      } else {
+        state.notes.unshift({
+          id: 'n_' + Date.now(),
+          title,
+          body,
+          color: state.selectedNoteColor,
+          updatedAt: Date.now()
+        });
+      }
+
+      saveAll();
+      renderNotes();
+      closeNoteEditor();
+      showToast('メモを保存しました');
+    }
+
+    async function deleteCurrentNote() {
+      const id = document.getElementById('editNoteId').value;
+      if (!id) return;
+      const ok = await askConfirm('このメモを削除しますか？');
+      if (!ok) return;
+
+      state.notes = state.notes.filter(n => n.id !== id);
+      saveAll();
+      renderNotes();
+      closeNoteEditor();
+      showToast('メモを削除しました');
+    }
+
+    function renderNotes() {
+      const listEl = document.getElementById('notesList');
+      const query = document.getElementById('noteSearchInput').value.toLowerCase().trim();
+
+      const filtered = state.notes.filter(n =>
+        n.title.toLowerCase().includes(query) || n.body.toLowerCase().includes(query)
+      );
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-10 text-warmGray text-xs bg-white/70 rounded-2xl border border-dashed border-borderWarm">
+            ${query ? '一致するメモが見つかりませんでした' : '右上の「書く」からメモを残しましょう 📝'}
+          </div>
+        `;
+        return;
+      }
+
+      const borderColors = {
+        pink: 'border-l-4 border-l-dustyPink',
+        lavender: 'border-l-4 border-l-lavender',
+        sage: 'border-l-4 border-l-sage'
+      };
+
+      listEl.innerHTML = filtered.map(note => {
+        const d = new Date(note.updatedAt);
+        const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const borderClass = borderColors[note.color] || borderColors.pink;
+
+        return `
+          <div onclick="openNoteEditor('${note.id}')"
+            class="bg-white rounded-2xl p-4 shadow-soft border border-borderWarm/80 ${borderClass} active:scale-[0.99] transition cursor-pointer space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-charcoal truncate">${escapeHtml(note.title)}</h3>
+              <span class="text-[10px] text-warmGray shrink-0">${dateStr}</span>
+            </div>
+            <p class="text-xs text-warmGray line-clamp-2 whitespace-pre-line leading-relaxed">
+              ${escapeHtml(note.body || '（本文なし）')}
+            </p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // ==========================================
+    // 7. 買い物リスト機能（分類フィルター付き）
+    // ==========================================
+    function selectShoppingCategory(cat) {
+      state.selectedCategory = cat;
+      document.querySelectorAll('.cat-pill').forEach(btn => {
+        if (btn.dataset.cat === cat) {
+          btn.className = 'cat-pill text-xs px-3 py-1 rounded-full font-bold bg-sageDark text-white transition';
+        } else {
+          btn.className = 'cat-pill text-xs px-3 py-1 rounded-full font-medium bg-ecru text-warmGray transition';
+        }
+      });
+    }
+
+    function setShoppingFilter(filter) {
+      state.shoppingFilter = filter;
+      document.querySelectorAll('.shop-filter-btn').forEach(btn => {
+        if (btn.dataset.filter === filter) {
+          btn.className = 'shop-filter-btn px-2.5 py-1 rounded-lg font-bold bg-sageLight text-sageDark transition';
+        } else {
+          btn.className = 'shop-filter-btn px-2.5 py-1 rounded-lg text-warmGray transition';
+        }
+      });
+      renderShopping();
+    }
+
+    function addShoppingItem(e) {
+      e.preventDefault();
+      const input = document.getElementById('shoppingInput');
+      const name = input.value.trim();
+      if (!name) return;
+
+      state.shopping.unshift({
+        id: 's_' + Date.now(),
+        name,
+        category: state.selectedCategory,
+        checked: false
+      });
+
+      input.value = '';
+      saveAll();
+      renderShopping();
+      showToast(`「${name}」を追加しました`);
+    }
+
+    function toggleShoppingItem(id) {
+      const item = state.shopping.find(s => s.id === id);
+      if (item) {
+        item.checked = !item.checked;
+        saveAll();
+        renderShopping();
+      }
+    }
+
+    async function clearCheckedShopping() {
+      const ok = await askConfirm('チェック済みのアイテムをすべて削除しますか？');
+      if (!ok) return;
+      state.shopping = state.shopping.filter(s => !s.checked);
+      saveAll();
+      renderShopping();
+      showToast('チェック済みを削除しました');
+    }
+
+    function renderShopping() {
+      const listEl = document.getElementById('shoppingList');
+      const filteredByCat = state.shoppingFilter === 'すべて'
+        ? state.shopping
+        : state.shopping.filter(s => s.category === state.shoppingFilter);
+
+      const unchecked = filteredByCat.filter(s => !s.checked);
+      const checked = filteredByCat.filter(s => s.checked);
+      const sorted = [...unchecked, ...checked];
+
+      const totalUnchecked = state.shopping.filter(s => !s.checked).length;
+      const totalChecked = state.shopping.filter(s => s.checked).length;
+
+      document.getElementById('shoppingCountLabel').textContent = `残り ${totalUnchecked} 点`;
+      const clearBtn = document.getElementById('clearCheckedBtn');
+      if (totalChecked > 0) {
+        clearBtn.classList.remove('hidden');
+      } else {
+        clearBtn.classList.add('hidden');
+      }
+
+      if (sorted.length === 0) {
+        listEl.innerHTML = `
+          <div class="text-center py-10 text-warmGray text-xs bg-white/70 rounded-2xl border border-dashed border-borderWarm">
+            ${state.shoppingFilter === 'すべて' ? '買い物リストは空です 🛍️' : `「${state.shoppingFilter}」のアイテムはありません`}
+          </div>
+        `;
+        return;
+      }
+
+      const catBadgeColors = {
+        '食材': 'bg-sageLight text-sageDark',
+        '日用品': 'bg-dustyPinkLight text-dustyPinkDark',
+        'その他': 'bg-lavenderLight text-lavenderDark'
+      };
+
+      listEl.innerHTML = sorted.map(item => `
+        <div onclick="toggleShoppingItem('${item.id}')"
+          class="bg-white rounded-2xl px-4 py-3 shadow-soft border border-borderWarm/80 flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition ${item.checked ? 'opacity-60' : ''}">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-5 h-5 rounded-lg border-2 ${item.checked ? 'bg-sageDark border-sageDark text-white animate-check' : 'border-sage'} flex items-center justify-center shrink-0">
+              ${item.checked ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+            </div>
+            <span class="text-sm ${item.checked ? 'line-through text-warmGray' : 'text-charcoal font-medium'} truncate">
+              ${escapeHtml(item.name)}
+            </span>
+          </div>
+          <span class="text-[10px] px-2.5 py-0.5 rounded-full shrink-0 font-bold ${catBadgeColors[item.category] || 'bg-ecru text-warmGray'}">
+            ${escapeHtml(item.category)}
+          </span>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    // ==========================================
+    // 8. ガイドモーダル・バックアップ・初期化・ダウンロード
+    // ==========================================
+    function openGuideModal() {
+      document.getElementById('guideModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeGuideModal() {
+      document.getElementById('guideModal').classList.add('hidden');
+    }
+
+    async function clearAllDataToStart() {
+      const ok = await askConfirm('現在のタスク・メモ・買い物リストをすべて消去して空の状態にしますか？');
+      if (!ok) return;
+
+      state.tasks = [];
+      state.notes = [];
+      state.shopping = [];
+      saveAll();
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+
+      renderTasks();
+      renderNotes();
+      renderShopping();
+      closeGuideModal();
+      showToast('すべてのデータを消去しました');
+    }
+
+    function exportBackupJson() {
+      const backupData = {
+        app: 'KusumiLife',
+        exportedAt: new Date().toISOString(),
+        tasks: state.tasks,
+        notes: state.notes,
+        shopping: state.shopping
+      };
+      const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kusumi-life-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('バックアップを書き出しました');
+    }
+
+    function importBackupJson(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (Array.isArray(data.tasks) && Array.isArray(data.notes) && Array.isArray(data.shopping)) {
+            state.tasks = data.tasks;
+            state.notes = data.notes;
+            state.shopping = data.shopping;
+            saveAll();
+            renderTasks();
+            renderNotes();
+            renderShopping();
+            closeGuideModal();
+            showToast('バックアップを復元しました');
+          } else {
+            showToast('正しいバックアップファイルではありません');
+          }
+        } catch (err) {
+          showToast('ファイルの読み込みに失敗しました');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function downloadHtmlFile() {
+      const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'index.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('index.html を保存しました');
+    }
+
+    // ==========================================
+    // 9. オフライン検知 & Service Worker登録
+    // ==========================================
+    function updateNetworkStatus() {
+      const badge = document.getElementById('networkStatus');
+      if (!navigator.onLine) {
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    window.addEventListener('online', updateNetworkStatus);
+    window.addEventListener('offline', updateNetworkStatus);
+
+    window.addEventListener('DOMContentLoaded', () => {
+      setupPwaAssets();
+      document.getElementById('headerDate').textContent = formatHeaderDate();
+      initData();
+      renderTasks();
+      renderNotes();
+      renderShopping();
+      updateNetworkStatus();
+      lucide.createIcons();
+
+      // HTTPS環境またはlocalhostでホスティングされた際にオフラインキャッシュを有効化
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        const swCode = `
+          const CACHE_NAME = 'kusumi-life-cache-v2';
+          self.addEventListener('install', e => {
+            e.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(['./'])));
+          });
+          self.addEventListener('fetch', e => {
+            e.respondWith(
+              caches.match(e.request).then(res => res || fetch(e.request).catch(() => caches.match('./')))
+            );
+          });
+        `;
+        const blob = new Blob([swCode], { type: 'application/javascript' });
+        navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(() => {});
+      }
+    });
+  </script>
+
+</body></html>
