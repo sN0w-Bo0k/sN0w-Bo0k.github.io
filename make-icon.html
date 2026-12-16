@@ -2,32 +2,84 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>アイコンPNG作成</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #FAF8F5;
+      color: #474340;
+      padding: 24px;
+      text-align: center;
+    }
+    .preview-box {
+      margin-top: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    img {
+      width: 180px;
+      height: 180px;
+      border-radius: 36px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.08);
+    }
+    .hint {
+      font-size: 13px;
+      color: #8A827C;
+    }
+  </style>
 </head>
 <body>
-  <canvas id="c" width="180" height="180"></canvas>
+  <canvas id="c" width="180" height="180" style="display:none;"></canvas>
+
+  <div class="preview-box">
+    <img id="iconImg" alt="生成されたアイコン" />
+    <p class="hint">ダウンロードされない場合は、上の画像を<strong>長押し</strong>して「“写真”に追加」を選んでください。</p>
+  </div>
+
   <script>
-    const canvas = document.getElementById('c');
-    const ctx = canvas.getContext('2d');
+    function drawIcon() {
+      const canvas = document.getElementById('c');
+      const ctx = canvas.getContext('2d');
 
-    // 背景（くすみピンク〜ラベンダーのやわらかいグラデーション）
-    const grad = ctx.createLinearGradient(0, 0, 180, 180);
-    grad.addColorStop(0, '#F3DCE2');
-    grad.addColorStop(1, '#E4DDF0');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 180, 180);
+      // 背景（くすみピンク〜ラベンダーのやわらかいグラデーション）
+      const grad = ctx.createLinearGradient(0, 0, 180, 180);
+      grad.addColorStop(0, '#F3DCE2');
+      grad.addColorStop(1, '#E4DDF0');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 180, 180);
 
-    // 中央のモチーフ（絵文字）
-    ctx.font = '88px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🌿', 90, 96);
+      // やわらかい円形の背景バッジ
+      ctx.beginPath();
+      ctx.arc(90, 90, 56, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.fill();
 
-    // PNGとしてダウンロード
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
-    a.download = 'apple-touch-icon.png';
-    a.click();
+      // 中央のモチーフ（絵文字）
+      ctx.font = '76px "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🌿', 90, 94);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      document.getElementById('iconImg').src = dataUrl;
+
+      // 自動ダウンロードを試行（非対応・ブロック時は上の長押し保存を利用）
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = 'apple-touch-icon.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(drawIcon);
+    } else {
+      window.addEventListener('load', drawIcon);
+    }
   </script>
 </body>
 </html>
