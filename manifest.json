@@ -1,6 +1,6 @@
 {
-  "name": "生活を整えるアプリ - Kusumi Life",
-  "short_name": "Kusumi Life",
+  "name": "ゆるツール",
+  "short_name": "ゆるツール",
   "description": "後回しタスク・メモ・買い物リスト・Webクリップをひとつにまとめた生活管理アプリ",
   "start_url": "./index.html",
   "display": "standalone",

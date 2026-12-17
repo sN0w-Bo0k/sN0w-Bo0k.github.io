@@ -1030,7 +1030,7 @@ function openAnnualReportModal() {
   reportEl.innerHTML = `
     <div class="report-section border-b border-borderWarm pb-3 flex items-end justify-between gap-2">
       <div>
-        <p class="text-[11px] text-warmGray">Kusumi Life 家計記録</p>
+        <p class="text-[11px] text-warmGray">ゆるツール 家計記録</p>
         <h1 class="text-xl font-bold text-charcoal">${yearStr}年 年間支出レポート</h1>
       </div>
       <div class="text-right">
@@ -1849,7 +1849,7 @@ async function clearAllDataToStart() {
 
 function exportBackupJson() {
   const backupData = {
-    app: 'KusumiLife',
+    app: 'YuruTool',
     version: 8,
     exportedAt: new Date().toISOString(),
     tasks: state.tasks,
@@ -1864,7 +1864,7 @@ function exportBackupJson() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `kusumi-life-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `yuru-tool-backup-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
