@@ -77,3 +77,54 @@ input[type="date"]::-webkit-date-and-time-value {
   display: inline-flex;
   align-items: center;
 }
+
+/* 年間支出レポート PDF保存 / 印刷用スタイル */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    display: block !important;
+  }
+  .app-container {
+    max-width: 100% !important;
+    box-shadow: none !important;
+  }
+  header,
+  main,
+  nav,
+  #toast,
+  #confirmDialog,
+  #guideModal,
+  #expenseEditModal,
+  #expenseCategoryModal,
+  #taskEditModal,
+  #clipModal,
+  #folderModal,
+  #shopTagModal,
+  .no-print {
+    display: none !important;
+  }
+  #annualReportModal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+  }
+  #annualReportModal > div {
+    max-width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  #annualReportContent {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .report-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -854,6 +854,7 @@ function renderExpenses() {
         ${state.expenseFilterCategory === 'all' ? '上のフォームから今日の支出を記録しましょう 👛' : `「${escapeHtml(state.expenseFilterCategory)}」の記録はありません`}
       </div>
     `;
+    renderExpenseYearControls();
     return;
   }
 
@@ -875,6 +876,261 @@ function renderExpenses() {
       </div>
     `;
   }).join('');
+
+  renderExpenseYearControls();
+}
+
+
+// ==========================================
+// 5-2. 年ごとの支出管理（PDFレポート・CSV・一括削除）
+// ==========================================
+function getAvailableExpenseYears() {
+  const yearsSet = new Set();
+  state.expenses.forEach(item => {
+    const y = (item.date || '').slice(0, 4);
+    if (/^\d{4}$/.test(y)) yearsSet.add(y);
+  });
+  return Array.from(yearsSet).sort((a, b) => b.localeCompare(a));
+}
+
+function getExpensesForYear(yearStr) {
+  return state.expenses
+    .filter(item => (item.date || '').startsWith(yearStr + '-'))
+    .sort((a, b) => {
+      if (a.date !== b.date) return (a.date || '').localeCompare(b.date || '');
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+}
+
+function renderExpenseYearControls() {
+  const selectEl = document.getElementById('expenseYearSelect');
+  if (!selectEl) return;
+
+  const years = getAvailableExpenseYears();
+  const prevVal = selectEl.value;
+
+  if (years.length === 0) {
+    selectEl.innerHTML = `<option value="">記録がありません</option>`;
+    selectEl.disabled = true;
+    document.getElementById('expenseYearSummaryText').textContent =
+      '支出を記録すると、ここに年ごとの出力・削除メニューが表示されます。';
+    return;
+  }
+
+  selectEl.disabled = false;
+  selectEl.innerHTML = years.map(y =>
+    `<option value="${y}">${y}年</option>`
+  ).join('');
+
+  if (years.includes(prevVal)) {
+    selectEl.value = prevVal;
+  } else {
+    const currentViewYear = state.selectedExpenseMonth.slice(0, 4);
+    selectEl.value = years.includes(currentViewYear) ? currentViewYear : years[0];
+  }
+
+  updateExpenseYearSummary();
+}
+
+function updateExpenseYearSummary() {
+  const selectEl = document.getElementById('expenseYearSelect');
+  const summaryEl = document.getElementById('expenseYearSummaryText');
+  if (!selectEl || !summaryEl) return;
+
+  const yearStr = selectEl.value;
+  if (!yearStr) return;
+
+  const items = getExpensesForYear(yearStr);
+  const total = items.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  summaryEl.textContent = `${yearStr}年の記録：${items.length} 件 / 合計 ${formatYen(total)}`;
+}
+
+function csvEscape(val) {
+  const s = String(val ?? '');
+  if (/[",\n\r]/.test(s)) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+function downloadAnnualExpensesCsv() {
+  const selectEl = document.getElementById('expenseYearSelect');
+  const yearStr = selectEl ? selectEl.value : '';
+  if (!yearStr) {
+    showToast('ダウンロードする支出データがありません');
+    return;
+  }
+
+  const items = getExpensesForYear(yearStr);
+  if (items.length === 0) {
+    showToast(`${yearStr}年の記録はありません`);
+    return;
+  }
+
+  const total = items.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const rows = [
+    ['日付', 'カテゴリー', '金額', 'メモ']
+  ];
+  items.forEach(item => {
+    rows.push([
+      item.date || '',
+      item.category || UNCATEGORIZED_EXPENSE_CAT,
+      item.amount || 0,
+      item.memo || ''
+    ]);
+  });
+  rows.push([]);
+  rows.push(['年間合計', '', total, `${items.length}件`]);
+
+  const csvBody = rows.map(r => r.map(csvEscape).join(',')).join('\r\n');
+  // Excel文字化け防止のUTF-8 BOMを付与
+  const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+  const blob = new Blob([bom, csvBody], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kusumi-life-expenses-${yearStr}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast(`${yearStr}年のCSVをダウンロードしました`);
+}
+
+function openAnnualReportModal() {
+  const selectEl = document.getElementById('expenseYearSelect');
+  const yearStr = selectEl ? selectEl.value : '';
+  if (!yearStr) {
+    showToast('レポートを作成する支出データがありません');
+    return;
+  }
+
+  const items = getExpensesForYear(yearStr);
+  if (items.length === 0) {
+    showToast(`${yearStr}年の記録はありません`);
+    return;
+  }
+
+  const total = items.reduce((sum, i) => sum + Number(i.amount || 0), 0);
+  const byCat = {};
+  const byMonth = {};
+  items.forEach(item => {
+    const c = item.category || UNCATEGORIZED_EXPENSE_CAT;
+    byCat[c] = (byCat[c] || 0) + Number(item.amount || 0);
+    const m = (item.date || '').slice(5, 7);
+    if (m) byMonth[m] = (byMonth[m] || 0) + Number(item.amount || 0);
+  });
+
+  const sortedCats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  const sortedMonths = Object.entries(byMonth).sort((a, b) => a[0].localeCompare(b[0]));
+
+  document.getElementById('annualReportModalTitle').querySelector('span').textContent = `${yearStr}年 年間支出レポート`;
+
+  const reportEl = document.getElementById('annualReportContent');
+  reportEl.innerHTML = `
+    <div class="report-section border-b border-borderWarm pb-3 flex items-end justify-between gap-2">
+      <div>
+        <p class="text-[11px] text-warmGray">Kusumi Life 家計記録</p>
+        <h1 class="text-xl font-bold text-charcoal">${yearStr}年 年間支出レポート</h1>
+      </div>
+      <div class="text-right">
+        <p class="text-[11px] text-warmGray">年間合計（${items.length}件）</p>
+        <p class="text-2xl font-bold text-lavenderDark">${formatYen(total)}</p>
+      </div>
+    </div>
+
+    <div class="report-section space-y-2">
+      <h3 class="text-xs font-bold text-charcoal">カテゴリー別内訳</h3>
+      <div class="space-y-2">
+        ${sortedCats.map(([cat, sum]) => {
+          const pct = total > 0 ? Math.round((sum / total) * 100) : 0;
+          return `
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-charcoal">${escapeHtml(cat)} <span class="text-[10.5px] text-warmGray">(${pct}%)</span></span>
+                <span class="font-bold text-charcoal">${formatYen(sum)}</span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-ecru overflow-hidden">
+                <div class="h-full rounded-full bg-lavender" style="width: ${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <div class="report-section space-y-2">
+      <h3 class="text-xs font-bold text-charcoal">月別合計</h3>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        ${sortedMonths.map(([m, sum]) => `
+          <div class="bg-ecru/70 border border-borderWarm/70 rounded-xl px-3 py-2 flex items-center justify-between text-xs">
+            <span class="text-warmGray font-medium">${Number(m)}月</span>
+            <span class="font-bold text-charcoal">${formatYen(sum)}</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="text-xs font-bold text-charcoal">明細一覧（日付順）</h3>
+      <table class="w-full text-[11px] border-collapse">
+        <thead>
+          <tr class="border-b border-borderWarm text-warmGray text-left">
+            <th class="py-1.5 pr-2 font-bold whitespace-nowrap">日付</th>
+            <th class="py-1.5 pr-2 font-bold whitespace-nowrap">カテゴリー</th>
+            <th class="py-1.5 pr-2 font-bold">メモ</th>
+            <th class="py-1.5 text-right font-bold whitespace-nowrap">金額</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${items.map(item => `
+            <tr class="border-b border-borderWarm/50">
+              <td class="py-1.5 pr-2 whitespace-nowrap text-charcoal">${escapeHtml(item.date || '')}</td>
+              <td class="py-1.5 pr-2 whitespace-nowrap text-charcoal">${escapeHtml(item.category || UNCATEGORIZED_EXPENSE_CAT)}</td>
+              <td class="py-1.5 pr-2 text-charcoal/90 break-words">${escapeHtml(item.memo || '')}</td>
+              <td class="py-1.5 text-right font-bold whitespace-nowrap text-charcoal">${formatYen(item.amount)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  document.getElementById('annualReportModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeAnnualReportModal() {
+  document.getElementById('annualReportModal').classList.add('hidden');
+}
+
+function printAnnualReport() {
+  window.print();
+}
+
+async function deleteAnnualExpenses() {
+  const selectEl = document.getElementById('expenseYearSelect');
+  const yearStr = selectEl ? selectEl.value : '';
+  if (!yearStr) {
+    showToast('削除する支出データがありません');
+    return;
+  }
+
+  const items = getExpensesForYear(yearStr);
+  if (items.length === 0) {
+    showToast(`${yearStr}年の記録はありません`);
+    return;
+  }
+
+  const ok = await askConfirm(
+    `${yearStr}年の支出記録（${items.length}件）をすべて削除しますか？\n※他の年の記録やタスク等は残ります。必要であれば先にPDFやCSVで保存してください。`
+  );
+  if (!ok) return;
+
+  state.expenses = state.expenses.filter(item => !(item.date || '').startsWith(yearStr + '-'));
+  saveAll();
+  renderExpenses();
+  showToast(`${yearStr}年の支出（${items.length}件）を削除しました`);
 }
 
 // ==========================================
@@ -1678,7 +1934,7 @@ window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
 
 window.addEventListener('DOMContentLoaded', () => {
-  ['guideModal', 'expenseEditModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
+  ['guideModal', 'annualReportModal', 'expenseEditModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });

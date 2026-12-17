@@ -207,7 +207,39 @@
         </div>
 
         <!-- 支出明細リスト -->
-        <div id="expenseList" class="space-y-2.5 pb-4"></div>
+        <div id="expenseList" class="space-y-2.5 pb-2"></div>
+
+        <!-- 年間まとめ（ダウンロード・一括削除） -->
+        <div class="bg-white rounded-2xl p-4 shadow-soft border border-borderWarm/80 space-y-3 mb-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-bold text-charcoal flex items-center gap-1.5">
+              <i data-lucide="archive" class="w-4 h-4 text-lavenderDark"></i>
+              年ごとの支出管理（書き出し・一括削除）
+            </h3>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <label for="expenseYearSelect" class="text-[11px] font-bold text-warmGray shrink-0">対象の年:</label>
+            <select id="expenseYearSelect" onchange="updateExpenseYearSummary()" class="flex-1 min-w-0 bg-ecru rounded-xl px-3 py-2 text-xs font-bold text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender"></select>
+          </div>
+
+          <p id="expenseYearSummaryText" class="text-[11px] text-warmGray leading-relaxed">
+            記録のある年を選んで、PDFレポート表示・CSVダウンロード・1年分の一括削除ができます。
+          </p>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="openAnnualReportModal()" class="bg-lavenderLight hover:bg-lavender/30 text-lavenderDark font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDFレポート表示
+            </button>
+            <button type="button" onclick="downloadAnnualExpensesCsv()" class="bg-ecru hover:bg-borderWarm/60 text-charcoal font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 border border-borderWarm active:scale-95 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> CSVダウンロード
+            </button>
+          </div>
+
+          <button type="button" onclick="deleteAnnualExpenses()" class="w-full bg-dustyPinkLight/80 hover:bg-dustyPink/30 text-dustyPinkDark font-bold py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> この年の支出をまとめて削除
+          </button>
+        </div>
       </section>
 
       <!-- ==========================================
@@ -581,6 +613,35 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+
+    <!-- モーダル8: 年間支出レポート表示（PDF保存・印刷用） -->
+    <div id="annualReportModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-white w-full max-w-[520px] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-borderWarm max-h-[92dvh] flex flex-col overflow-hidden">
+        <!-- 操作バー（印刷時は非表示） -->
+        <div class="no-print flex items-center justify-between px-5 py-3.5 border-b border-borderWarm bg-ecru shrink-0">
+          <h2 id="annualReportModalTitle" class="text-sm font-bold text-charcoal flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-4 h-4 text-lavenderDark"></i>
+            <span>年間支出レポート</span>
+          </h2>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="printAnnualReport()" class="bg-lavenderDark text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 active:scale-95 transition shadow-xs">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i> PDFとして保存 / 印刷
+            </button>
+            <button type="button" onclick="closeAnnualReportModal()" class="w-8 h-8 rounded-full bg-white border border-borderWarm flex items-center justify-center text-warmGray">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <p class="no-print px-5 py-2 text-[10.5px] text-warmGray bg-lavenderLight/50 border-b border-borderWarm/60 shrink-0">
+          ※スマホでは「PDFとして保存 / 印刷」を押し、共有アイコンやプレビューのピンチアウト操作から「PDFを作成・ファイルに保存」を選べます。
+        </p>
+
+        <!-- レポート本文（印刷・PDF化対象） -->
+        <div id="annualReportContent" class="flex-1 overflow-y-auto p-5 text-charcoal space-y-5 bg-white"></div>
       </div>
     </div>
 
