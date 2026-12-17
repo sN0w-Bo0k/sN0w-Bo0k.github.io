@@ -55,3 +55,15 @@ html, body {
 .animate-fade-up {
   animation: fadeUp 0.22s ease-out forwards;
 }
+
+/* iOS Safari での date input 横はみ出し防止 */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}

@@ -13,6 +13,16 @@ const STORAGE_KEYS = {
   INITIALIZED: 'kusumi_app_init_v8'
 };
 
+const UNCATEGORIZED_EXPENSE_CAT = '未分類';
+
+function ensureUncategorizedCategory() {
+  if (!Array.isArray(state.expenseCategories)) {
+    state.expenseCategories = [];
+  }
+  state.expenseCategories = state.expenseCategories.filter(c => c && c !== UNCATEGORIZED_EXPENSE_CAT);
+  state.expenseCategories.push(UNCATEGORIZED_EXPENSE_CAT);
+}
+
 function getTodayDateString() {
   const d = new Date();
   const y = d.getFullYear();
@@ -83,7 +93,7 @@ function initData() {
       }
     ];
 
-    state.expenseCategories = ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他'];
+    state.expenseCategories = ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他', UNCATEGORIZED_EXPENSE_CAT];
     state.selectedExpenseCategoryForNew = state.expenseCategories[0];
 
     const dNow = new Date();
@@ -166,7 +176,8 @@ function initData() {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
   } else {
     state.tasks = JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || '[]');
-    state.expenseCategories = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES) || '["食費","日用品","カフェ・外食","交通費","趣味・買い物","その他"]');
+    state.expenseCategories = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES) || '["食費","日用品","カフェ・外食","交通費","趣味・買い物","その他","未分類"]');
+    ensureUncategorizedCategory();
     if (!state.expenseCategories.includes(state.selectedExpenseCategoryForNew)) {
       state.selectedExpenseCategoryForNew = state.expenseCategories[0] || '';
     }
@@ -550,6 +561,7 @@ function submitExpenseCategoryModal(e) {
   }
 
   state.expenseCategories.push(name);
+  ensureUncategorizedCategory();
   state.selectedExpenseCategoryForNew = name;
   saveAll();
   closeExpenseCategoryModal();
@@ -564,20 +576,29 @@ function setExpenseFilterCategory(catVal) {
 
 async function deleteCurrentExpenseCategory() {
   const catName = state.expenseFilterCategory;
-  if (!state.expenseCategories.includes(catName)) return;
+  if (!state.expenseCategories.includes(catName) || catName === UNCATEGORIZED_EXPENSE_CAT) return;
 
-  const ok = await askConfirm(`カテゴリー「${catName}」を削除しますか？（既存の記録は「その他」または未分類として残ります）`);
+  const ok = await askConfirm(`カテゴリー「${catName}」を削除しますか？（このカテゴリーの支出記録は「${UNCATEGORIZED_EXPENSE_CAT}」に移動します）`);
   if (!ok) return;
 
+  let movedCount = 0;
+  state.expenses.forEach(item => {
+    if (item.category === catName) {
+      item.category = UNCATEGORIZED_EXPENSE_CAT;
+      movedCount += 1;
+    }
+  });
+
   state.expenseCategories = state.expenseCategories.filter(c => c !== catName);
+  ensureUncategorizedCategory();
   if (state.selectedExpenseCategoryForNew === catName) {
-    state.selectedExpenseCategoryForNew = state.expenseCategories[0] || '';
+    state.selectedExpenseCategoryForNew = state.expenseCategories[0] || UNCATEGORIZED_EXPENSE_CAT;
   }
   state.expenseFilterCategory = 'all';
 
   saveAll();
   renderExpenses();
-  showToast(`「${catName}」を削除しました`);
+  showToast(movedCount > 0 ? `「${catName}」を削除し、${movedCount}件を「${UNCATEGORIZED_EXPENSE_CAT}」に移動しました` : `「${catName}」を削除しました`);
 }
 
 function shiftExpenseMonth(deltaMonths) {
@@ -790,7 +811,7 @@ function renderExpenses() {
   // 登録済みカスタムカテゴリー選択時のみ「カテゴリーを削除」バーを表示
   const manageBar = document.getElementById('expenseCategoryManageBar');
   const manageLabel = document.getElementById('currentExpenseCategoryLabel');
-  if (state.expenseFilterCategory !== 'all' && state.expenseCategories.includes(state.expenseFilterCategory)) {
+  if (state.expenseFilterCategory !== 'all' && state.expenseFilterCategory !== UNCATEGORIZED_EXPENSE_CAT && state.expenseCategories.includes(state.expenseFilterCategory)) {
     manageBar.classList.remove('hidden');
     manageLabel.textContent = `🏷️ ${state.expenseFilterCategory}`;
   } else {
@@ -1523,7 +1544,7 @@ async function clearAllDataToStart() {
 
   state.tasks = [];
   state.expenses = [];
-  state.expenseCategories = ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他'];
+  state.expenseCategories = ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他', UNCATEGORIZED_EXPENSE_CAT];
   state.selectedExpenseCategoryForNew = state.expenseCategories[0];
   state.expenseFilterCategory = 'all';
   state.selectedExpenseMonth = getCurrentYearMonth();
@@ -1584,7 +1605,8 @@ function importBackupJson(event) {
         state.expenses = Array.isArray(data.expenses) ? data.expenses : [];
         state.expenseCategories = Array.isArray(data.expenseCategories) && data.expenseCategories.length > 0
           ? data.expenseCategories
-          : ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他'];
+          : ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他', UNCATEGORIZED_EXPENSE_CAT];
+        ensureUncategorizedCategory();
         state.expenseFilterCategory = 'all';
         state.shops = Array.isArray(data.shops) ? data.shops : ['スーパー', 'ドラッグストア', '100均'];
         state.shopping = data.shopping.map(item => ({
