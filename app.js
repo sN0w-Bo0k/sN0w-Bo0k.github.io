@@ -576,9 +576,7 @@ function renderNotes() {
           <h3 class="text-sm font-bold text-charcoal truncate">${escapeHtml(note.title)}</h3>
           <span class="text-[10px] text-warmGray shrink-0">${dateStr}</span>
         </div>
-        <p class="text-xs text-warmGray line-clamp-2 whitespace-pre-line leading-relaxed">
-          ${escapeHtml(note.body || '（本文なし）')}
-        </p>
+        <p class="text-xs text-warmGray line-clamp-2 whitespace-pre-line leading-relaxed">${escapeHtml((note.body || '（本文なし）').trim())}</p>
       </div>
     `;
   }).join('');
@@ -1250,9 +1248,7 @@ function renderClips() {
           </div>
 
           ${clip.memo ? `
-            <div onclick="openClipEditor('${clip.id}')" class="bg-ecru/80 rounded-xl px-3 py-2 text-xs text-charcoal/90 whitespace-pre-line leading-relaxed line-clamp-3 cursor-pointer">
-              ${escapeHtml(clip.memo)}
-            </div>
+            <div onclick="openClipEditor('${clip.id}')" class="bg-ecru/80 rounded-xl px-3 py-2 text-xs text-charcoal/90 whitespace-pre-line leading-relaxed line-clamp-3 cursor-pointer">${escapeHtml(clip.memo.trim())}</div>
           ` : ''}
         </div>
       </div>
