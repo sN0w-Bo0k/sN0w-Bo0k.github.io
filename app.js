@@ -21,6 +21,7 @@ let state = {
   selectedNoteColor: 'pink',
   selectedClipFolderId: 'all',
   folderModalMode: 'create',
+  editingClipThumb: '', // 編集中クリップのサムネイル(Base64 JPEG)
   tasks: [],
   notes: [],
   shops: [],
@@ -39,7 +40,6 @@ function initData() {
     const fourDaysAgo = now - (4 * 24 * 60 * 60 * 1000);
     const oneDayAgo = now - (1 * 24 * 60 * 60 * 1000);
 
-    // 既存v3データがあればそのまま引き継ぐ
     const oldTasks = JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || 'null');
     const oldNotes = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTES) || 'null');
     const oldShopping = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPPING) || 'null');
@@ -83,7 +83,6 @@ function initData() {
     state.shops = ['スーパー', 'ドラッグストア', '100均'];
 
     if (oldShopping) {
-      // 既存の買い物データは「どこでもOK（shop: ''）」として自動引き継ぎ
       state.shopping = oldShopping.map(item => ({
         id: item.id,
         name: item.name,
@@ -109,6 +108,7 @@ function initData() {
         url: 'https://example.com/item/leather-pouch',
         title: 'くすみカラーのレザー小物入れ',
         folderId: 'f_gift',
+        thumb: '',
         memo: '【メリット】名入れ刻印ができてギフト包装が上品。\n【デメリット】人気色は発送まで1週間ほどかかるので早めに注文が必要。',
         updatedAt: now
       },
@@ -117,6 +117,7 @@ function initData() {
         url: 'https://developer.mozilla.org/ja/',
         title: 'MDN Web Docs（Web技術リファレンス）',
         folderId: 'f_study',
+        thumb: '',
         memo: 'HTMLやCSSの書き方で迷ったときに一番わかりやすい解説が載っている。サンプルコードもそのまま試せて便利。',
         updatedAt: oneDayAgo
       }
@@ -135,18 +136,27 @@ function initData() {
       checked: !!item.checked
     }));
     state.clipFolders = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIP_FOLDERS) || '[]');
-    state.clips = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIPS) || '[]');
+    state.clips = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIPS) || '[]').map(c => ({
+      ...c,
+      thumb: c.thumb || ''
+    }));
   }
 }
 
 function saveAll() {
-  localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(state.tasks));
-  localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(state.notes));
-  localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(state.shops));
-  localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(state.shopping));
-  localStorage.setItem(STORAGE_KEYS.INCLUDE_ANYWHERE, String(state.includeAnywhere));
-  localStorage.setItem(STORAGE_KEYS.CLIP_FOLDERS, JSON.stringify(state.clipFolders));
-  localStorage.setItem(STORAGE_KEYS.CLIPS, JSON.stringify(state.clips));
+  try {
+    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(state.tasks));
+    localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(state.notes));
+    localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(state.shops));
+    localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(state.shopping));
+    localStorage.setItem(STORAGE_KEYS.INCLUDE_ANYWHERE, String(state.includeAnywhere));
+    localStorage.setItem(STORAGE_KEYS.CLIP_FOLDERS, JSON.stringify(state.clipFolders));
+    localStorage.setItem(STORAGE_KEYS.CLIPS, JSON.stringify(state.clips));
+    return true;
+  } catch (e) {
+    showToast('保存容量がいっぱいです。不要な画像やデータを削除してください');
+    return false;
+  }
 }
 
 // ==========================================
@@ -183,7 +193,7 @@ function showToast(msg) {
   document.getElementById('toastText').textContent = msg;
   toast.classList.remove('opacity-0');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => toast.classList.add('opacity-0'), 2200);
+  showToast._timer = setTimeout(() => toast.classList.add('opacity-0'), 2400);
 }
 
 let confirmResolver = null;
@@ -753,7 +763,6 @@ function renderShopFilterBar() {
 
   bar.innerHTML = html;
 
-  // 特定のお店で絞り込んでいるときだけ「どこでもOKも一緒に表示」切替＆お店削除ボタンを表示
   const isSpecificShop = state.shoppingFilter !== 'all' && state.shoppingFilter !== 'anywhere';
   if (isSpecificShop) {
     optionsBar.classList.remove('hidden');
@@ -834,7 +843,7 @@ function renderShopping() {
 }
 
 // ==========================================
-// 7. Webクリップ & フォルダ管理機能
+// 7. Webクリップ & フォルダ管理 & サムネイル機能
 // ==========================================
 function selectClipFolder(folderId) {
   state.selectedClipFolderId = folderId;
@@ -994,6 +1003,83 @@ async function pasteUrlFromClipboard() {
   }
 }
 
+// スマホから選んだ画像を長辺320px以下のJPEG(Base64)へ自動リサイズ・圧縮
+function resizeImageToDataUrl(file, maxSize = 320, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read_failed'));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('img_failed'));
+      img.onload = () => {
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxSize || height > maxSize) {
+          if (width >= height) {
+            height = Math.round((height * maxSize) / width);
+            width = maxSize;
+          } else {
+            width = Math.round((width * maxSize) / height);
+            height = maxSize;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function updateClipThumbPreviewUI() {
+  const previewBox = document.getElementById('clipThumbPreviewBox');
+  const previewImg = document.getElementById('clipThumbPreviewImg');
+  const removeBtn = document.getElementById('clipThumbRemoveBtn');
+  const pickLabel = document.getElementById('clipThumbPickLabel');
+
+  if (state.editingClipThumb) {
+    previewImg.src = state.editingClipThumb;
+    previewBox.classList.remove('hidden');
+    removeBtn.classList.remove('hidden');
+    pickLabel.textContent = '画像を変更';
+  } else {
+    previewImg.src = '';
+    previewBox.classList.add('hidden');
+    removeBtn.classList.add('hidden');
+    pickLabel.textContent = 'スマホから画像を選ぶ';
+  }
+}
+
+async function handleClipThumbnailSelect(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  try {
+    const compressedDataUrl = await resizeImageToDataUrl(file, 320, 0.72);
+    state.editingClipThumb = compressedDataUrl;
+    updateClipThumbPreviewUI();
+    showToast('画像をセットしました');
+  } catch (err) {
+    showToast('画像の読み込みに失敗しました');
+  }
+  event.target.value = '';
+}
+
+function removeClipThumbnail() {
+  state.editingClipThumb = '';
+  updateClipThumbPreviewUI();
+}
+
 function openClipEditor(clipId = null) {
   const modal = document.getElementById('clipModal');
   const deleteBtn = document.getElementById('deleteClipBtn');
@@ -1006,6 +1092,7 @@ function openClipEditor(clipId = null) {
     document.getElementById('clipUrlInput').value = clip.url;
     document.getElementById('clipTitleInput').value = clip.title;
     document.getElementById('clipMemoInput').value = clip.memo || '';
+    state.editingClipThumb = clip.thumb || '';
     populateClipFolderSelect(clip.folderId || '');
     deleteBtn.classList.remove('hidden');
   } else {
@@ -1014,6 +1101,7 @@ function openClipEditor(clipId = null) {
     document.getElementById('clipUrlInput').value = '';
     document.getElementById('clipTitleInput').value = '';
     document.getElementById('clipMemoInput').value = '';
+    state.editingClipThumb = '';
     const defaultFolder = (state.selectedClipFolderId !== 'all' && state.selectedClipFolderId !== 'uncategorized')
       ? state.selectedClipFolderId
       : '';
@@ -1021,6 +1109,7 @@ function openClipEditor(clipId = null) {
     deleteBtn.classList.add('hidden');
   }
 
+  updateClipThumbPreviewUI();
   modal.classList.remove('hidden');
   lucide.createIcons();
 }
@@ -1036,11 +1125,14 @@ function saveClip(e) {
   const title = document.getElementById('clipTitleInput').value.trim();
   const folderId = document.getElementById('clipFolderSelect').value;
   const memo = document.getElementById('clipMemoInput').value.trim();
+  const thumb = state.editingClipThumb || '';
 
   if (!url || !title) return;
   if (!/^https?:\/\//i.test(url)) {
     url = 'https://' + url;
   }
+
+  const prevClips = [...state.clips];
 
   if (id) {
     const idx = state.clips.findIndex(c => c.id === id);
@@ -1050,27 +1142,32 @@ function saveClip(e) {
         url,
         title,
         folderId,
+        thumb,
         memo,
         updatedAt: Date.now()
       };
     }
-    showToast('クリップを更新しました');
   } else {
     state.clips.unshift({
       id: 'c_' + Date.now(),
       url,
       title,
       folderId,
+      thumb,
       memo,
       updatedAt: Date.now()
     });
-    showToast('Webクリップを保存しました');
   }
 
-  saveAll();
+  if (!saveAll()) {
+    state.clips = prevClips;
+    return;
+  }
+
   renderClipFolders();
   renderClips();
   closeClipEditor();
+  showToast(id ? 'クリップを更新しました' : 'Webクリップを保存しました');
 }
 
 async function deleteCurrentClip() {
@@ -1118,37 +1215,46 @@ function renderClips() {
   listEl.innerHTML = filtered.map(clip => {
     const folder = state.clipFolders.find(f => f.id === clip.folderId);
     const domain = extractDomain(clip.url);
+    const hasThumb = !!clip.thumb;
 
     return `
-      <div class="bg-white rounded-2xl p-4 shadow-soft border border-borderWarm/80 border-l-4 border-l-dustyBlue space-y-2 transition">
-        <div class="flex items-start justify-between gap-2">
-          <div onclick="openClipEditor('${clip.id}')" class="flex-1 min-w-0 cursor-pointer">
-            <div class="flex flex-wrap items-center gap-1.5 mb-1">
-              ${folder ? `<span class="text-[10px] font-bold bg-dustyBlueLight text-dustyBlueDark px-2 py-0.5 rounded-full">${escapeHtml(folder.name)}</span>` : ''}
-              <span class="text-[10px] text-warmGray flex items-center gap-1 truncate">
-                <i data-lucide="globe" class="w-2.5 h-2.5 shrink-0"></i> ${escapeHtml(domain)}
-              </span>
-            </div>
-            <h3 class="text-sm font-bold text-charcoal leading-snug break-words">${escapeHtml(clip.title)}</h3>
-          </div>
-
-          <div class="flex items-center gap-1 shrink-0">
-            <a href="${escapeHtml(clip.url)}" target="_blank" rel="noopener noreferrer" aria-label="サイトを開く"
-              class="w-8 h-8 rounded-xl bg-dustyBlueLight text-dustyBlueDark flex items-center justify-center active:scale-95 transition">
-              <i data-lucide="external-link" class="w-4 h-4"></i>
-            </a>
-            <button type="button" onclick="openClipEditor('${clip.id}')" aria-label="編集"
-              class="w-8 h-8 rounded-xl bg-ecru text-warmGray hover:text-charcoal flex items-center justify-center active:scale-95 transition">
-              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-            </button>
-          </div>
-        </div>
-
-        ${clip.memo ? `
-          <div onclick="openClipEditor('${clip.id}')" class="bg-ecru/80 rounded-xl px-3 py-2 text-xs text-charcoal/90 whitespace-pre-line leading-relaxed line-clamp-3 cursor-pointer">
-            ${escapeHtml(clip.memo)}
+      <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 border-l-4 border-l-dustyBlue flex items-start gap-3 transition">
+        ${hasThumb ? `
+          <div onclick="openClipEditor('${clip.id}')" class="w-20 h-20 rounded-xl overflow-hidden bg-ecru border border-borderWarm/70 shrink-0 cursor-pointer">
+            <img src="${escapeHtml(clip.thumb)}" alt="" class="w-full h-full object-cover" />
           </div>
         ` : ''}
+
+        <div class="flex-1 min-w-0 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div onclick="openClipEditor('${clip.id}')" class="flex-1 min-w-0 cursor-pointer">
+              <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                ${folder ? `<span class="text-[10px] font-bold bg-dustyBlueLight text-dustyBlueDark px-2 py-0.5 rounded-full">${escapeHtml(folder.name)}</span>` : ''}
+                <span class="text-[10px] text-warmGray flex items-center gap-1 truncate">
+                  <i data-lucide="globe" class="w-2.5 h-2.5 shrink-0"></i> ${escapeHtml(domain)}
+                </span>
+              </div>
+              <h3 class="text-sm font-bold text-charcoal leading-snug break-words">${escapeHtml(clip.title)}</h3>
+            </div>
+
+            <div class="flex items-center gap-1 shrink-0">
+              <a href="${escapeHtml(clip.url)}" target="_blank" rel="noopener noreferrer" aria-label="サイトを開く"
+                class="w-8 h-8 rounded-xl bg-dustyBlueLight text-dustyBlueDark flex items-center justify-center active:scale-95 transition">
+                <i data-lucide="external-link" class="w-4 h-4"></i>
+              </a>
+              <button type="button" onclick="openClipEditor('${clip.id}')" aria-label="編集"
+                class="w-8 h-8 rounded-xl bg-ecru text-warmGray hover:text-charcoal flex items-center justify-center active:scale-95 transition">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          ${clip.memo ? `
+            <div onclick="openClipEditor('${clip.id}')" class="bg-ecru/80 rounded-xl px-3 py-2 text-xs text-charcoal/90 whitespace-pre-line leading-relaxed line-clamp-3 cursor-pointer">
+              ${escapeHtml(clip.memo)}
+            </div>
+          ` : ''}
+        </div>
       </div>
     `;
   }).join('');
@@ -1196,7 +1302,7 @@ async function clearAllDataToStart() {
 function exportBackupJson() {
   const backupData = {
     app: 'KusumiLife',
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     tasks: state.tasks,
     notes: state.notes,
@@ -1237,7 +1343,7 @@ function importBackupJson(event) {
         }));
         state.shoppingFilter = 'all';
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
-        state.clips = Array.isArray(data.clips) ? data.clips : [];
+        state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
         saveAll();
         renderTasks();
