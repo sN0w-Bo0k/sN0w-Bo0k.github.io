@@ -360,12 +360,36 @@ function toggleTask(id) {
   }
 }
 
+function updateEditTaskDateHint() {
+  const dateInput = document.getElementById('editTaskDate');
+  const placeholder = document.getElementById('editTaskDatePlaceholder');
+  const clearBtn = document.getElementById('clearEditTaskDateBtn');
+  if (!dateInput || !placeholder) return;
+
+  const hasVal = !!dateInput.value;
+  if (hasVal) {
+    placeholder.classList.add('hidden');
+    if (clearBtn) clearBtn.classList.remove('hidden');
+  } else {
+    placeholder.classList.remove('hidden');
+    if (clearBtn) clearBtn.classList.add('hidden');
+  }
+}
+
+function clearEditTaskDate() {
+  const dateInput = document.getElementById('editTaskDate');
+  if (!dateInput) return;
+  dateInput.value = '';
+  updateEditTaskDateHint();
+}
+
 function openTaskEditModal(id) {
   const task = state.tasks.find(t => t.id === id);
   if (!task) return;
   document.getElementById('editTaskId').value = task.id;
   document.getElementById('editTaskTitle').value = task.title;
   document.getElementById('editTaskDate').value = task.targetDate || '';
+  updateEditTaskDateHint();
   document.getElementById('taskEditModal').classList.remove('hidden');
   lucide.createIcons();
 }

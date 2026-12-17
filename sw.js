@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kusumi-life-cache-v9';
+const CACHE_NAME = 'kusumi-life-cache-v10';
 const ASSETS = [
   './',
   './index.html',

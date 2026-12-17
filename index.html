@@ -323,8 +323,16 @@
             <input type="text" id="editTaskTitle" required class="w-full bg-white rounded-2xl px-4 py-3 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-dustyPink" />
           </div>
           <div>
-            <label class="text-xs font-bold text-warmGray block mb-1">目標日（任意）</label>
-            <input type="date" id="editTaskDate" class="block w-full min-w-0 max-w-full bg-white rounded-2xl px-4 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-dustyPink" />
+            <div class="flex items-center justify-between mb-1">
+              <label for="editTaskDate" class="text-xs font-bold text-warmGray">目標日（任意）</label>
+              <button type="button" onclick="clearEditTaskDate()" id="clearEditTaskDateBtn" class="hidden text-[11px] text-dustyPinkDark font-medium hover:underline">
+                日付をクリア
+              </button>
+            </div>
+            <div class="relative w-full min-w-0">
+              <input type="date" id="editTaskDate" onchange="updateEditTaskDateHint()" class="block w-full min-w-0 max-w-full h-[44px] bg-white rounded-2xl px-4 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-dustyPink" />
+              <span id="editTaskDatePlaceholder" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-warmGray/60">日付を選択（任意）</span>
+            </div>
           </div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" onclick="closeTaskEditModal()" class="px-4 py-2.5 rounded-xl text-xs font-medium bg-white text-warmGray border border-borderWarm">
