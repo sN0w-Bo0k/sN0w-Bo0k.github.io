@@ -1,0 +1,17 @@
+{
+  "name": "生活を整えるアプリ - Kusumi Life",
+  "short_name": "Kusumi Life",
+  "description": "後回しタスク・メモ・買い物リスト・Webクリップをひとつにまとめた生活管理アプリ",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
+  "icons": [
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
