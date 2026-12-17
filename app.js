@@ -3,27 +3,47 @@
 // ==========================================
 const STORAGE_KEYS = {
   TASKS: 'kusumi_app_tasks_v3',
-  NOTES: 'kusumi_app_notes_v3',
+  EXPENSES: 'kusumi_app_expenses_v8',
+  EXPENSE_CATEGORIES: 'kusumi_app_expense_cats_v8',
   SHOPPING: 'kusumi_app_shopping_v3',
   SHOPS: 'kusumi_app_shops_v4',
   INCLUDE_ANYWHERE: 'kusumi_app_include_anywhere_v4',
   CLIPS: 'kusumi_app_clips_v3',
   CLIP_FOLDERS: 'kusumi_app_clip_folders_v3',
-  INITIALIZED: 'kusumi_app_init_v4'
+  INITIALIZED: 'kusumi_app_init_v8'
 };
+
+function getTodayDateString() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getCurrentYearMonth() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
 
 let state = {
   currentTab: 'tasks',
   taskFilter: 'active',
-  selectedShopForNew: '', // '' は「どこでもOK」
-  shoppingFilter: 'all',  // 'all' | 'anywhere' | お店名
+  // 支出関連
+  expenseCategories: [],
+  selectedExpenseCategoryForNew: '食費',
+  expenseFilterCategory: 'all',
+  selectedExpenseMonth: getCurrentYearMonth(), // 'YYYY-MM'
+  expenses: [],
+  // 買い物関連
+  selectedShopForNew: '',
+  shoppingFilter: 'all',
   includeAnywhere: true,
-  selectedNoteColor: 'pink',
+  // クリップ関連
   selectedClipFolderId: 'all',
   folderModalMode: 'create',
-  editingClipThumb: '', // 編集中クリップのサムネイル(Base64 JPEG)
+  editingClipThumb: '',
   tasks: [],
-  notes: [],
   shops: [],
   shopping: [],
   clipFolders: [],
@@ -41,8 +61,8 @@ function initData() {
     const oneDayAgo = now - (1 * 24 * 60 * 60 * 1000);
 
     const oldTasks = JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || 'null');
-    const oldNotes = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTES) || 'null');
     const oldShopping = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPPING) || 'null');
+    const oldShops = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPS) || 'null');
     const oldClipFolders = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIP_FOLDERS) || 'null');
     const oldClips = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIPS) || 'null');
 
@@ -63,24 +83,43 @@ function initData() {
       }
     ];
 
-    state.notes = oldNotes || [
+    state.expenseCategories = ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他'];
+    state.selectedExpenseCategoryForNew = state.expenseCategories[0];
+
+    const dNow = new Date();
+    const curYm = `${dNow.getFullYear()}-${String(dNow.getMonth() + 1).padStart(2, '0')}`;
+    const curDay = String(dNow.getDate()).padStart(2, '0');
+    const prevDateObj = new Date(dNow.getFullYear(), dNow.getMonth() - 1, 15);
+    const prevYm = `${prevDateObj.getFullYear()}-${String(prevDateObj.getMonth() + 1).padStart(2, '0')}`;
+
+    state.expenses = [
       {
-        id: 'n1',
-        title: 'カフェで読みたい本リスト',
-        body: '・暮らしの手帖 最新号\n・週末に作りたい季節のスープレシピ\n\n落ち着く時間にゆっくり読む。',
-        color: 'pink',
-        updatedAt: now
+        id: 'e1',
+        amount: 1480,
+        date: `${curYm}-${curDay}`,
+        category: 'カフェ・外食',
+        memo: '落ち着くカフェでランチ＆コーヒー',
+        createdAt: now
       },
       {
-        id: 'n2',
-        title: 'お部屋の模様替えアイデア',
-        body: 'ベッドサイドに間接照明を置く。\nリネン素材のカーテンに変えると朝の光が柔らかくなりそう。',
-        color: 'sage',
-        updatedAt: oneDayAgo
+        id: 'e2',
+        amount: 2650,
+        date: `${curYm}-${curDay}`,
+        category: '食費',
+        memo: '週末の食材まとめ買い',
+        createdAt: oneDayAgo
+      },
+      {
+        id: 'e3',
+        amount: 3200,
+        date: `${prevYm}-15`,
+        category: '趣味・買い物',
+        memo: '気になっていた本を購入',
+        createdAt: now - (30 * 24 * 60 * 60 * 1000)
       }
     ];
 
-    state.shops = ['スーパー', 'ドラッグストア', '100均'];
+    state.shops = oldShops || ['スーパー', 'ドラッグストア', '100均'];
 
     if (oldShopping) {
       state.shopping = oldShopping.map(item => ({
@@ -127,7 +166,11 @@ function initData() {
     localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
   } else {
     state.tasks = JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || '[]');
-    state.notes = JSON.parse(localStorage.getItem(STORAGE_KEYS.NOTES) || '[]');
+    state.expenseCategories = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES) || '["食費","日用品","カフェ・外食","交通費","趣味・買い物","その他"]');
+    if (!state.expenseCategories.includes(state.selectedExpenseCategoryForNew)) {
+      state.selectedExpenseCategoryForNew = state.expenseCategories[0] || '';
+    }
+    state.expenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES) || '[]');
     state.shops = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPS) || '["スーパー","ドラッグストア","100均"]');
     state.shopping = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPPING) || '[]').map(item => ({
       id: item.id,
@@ -146,7 +189,8 @@ function initData() {
 function saveAll() {
   try {
     localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(state.tasks));
-    localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(state.notes));
+    localStorage.setItem(STORAGE_KEYS.EXPENSE_CATEGORIES, JSON.stringify(state.expenseCategories));
+    localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(state.expenses));
     localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(state.shops));
     localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(state.shopping));
     localStorage.setItem(STORAGE_KEYS.INCLUDE_ANYWHERE, String(state.includeAnywhere));
@@ -168,6 +212,15 @@ function formatHeaderDate() {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 (${days[d.getDay()]})`;
 }
 
+function formatYen(num) {
+  return '¥' + Number(num || 0).toLocaleString('ja-JP');
+}
+
+function formatYearMonthLabel(ymStr) {
+  const [y, m] = ymStr.split('-');
+  return `${y}年${Number(m)}月`;
+}
+
 function getDaysElapsed(timestamp) {
   const diff = Date.now() - timestamp;
   return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
@@ -175,8 +228,7 @@ function getDaysElapsed(timestamp) {
 
 function isTargetDateOverdue(targetDateStr) {
   if (!targetDateStr) return false;
-  const todayStr = new Date().toISOString().split('T')[0];
-  return targetDateStr < todayStr;
+  return targetDateStr < getTodayDateString();
 }
 
 function extractDomain(urlStr) {
@@ -218,19 +270,19 @@ function escapeHtml(str) {
 }
 
 // ==========================================
-// 3. タブ切り替え（4タブ対応）
+// 3. タブ切り替え（4タブ対応: 後回し・支出・買い物・クリップ）
 // ==========================================
 function switchTab(tabName) {
   state.currentTab = tabName;
 
   const tabColors = {
     tasks: 'text-dustyPinkDark',
-    notes: 'text-lavenderDark',
+    expenses: 'text-lavenderDark',
     shopping: 'text-sageDark',
     clips: 'text-dustyBlueDark'
   };
 
-  ['tasks', 'notes', 'shopping', 'clips'].forEach(t => {
+  ['tasks', 'expenses', 'shopping', 'clips'].forEach(t => {
     const view = document.getElementById(`view-${t}`);
     const btn = document.getElementById(`tab-${t}`);
     const label = btn.querySelector('span:last-child');
@@ -255,7 +307,7 @@ function switchTab(tabName) {
 
   const titles = {
     tasks: '後回しタスク',
-    notes: 'メモ帳',
+    expenses: '支出メモ',
     shopping: '買い物リスト',
     clips: 'Webクリップ'
   };
@@ -441,142 +493,340 @@ function renderTasks() {
 }
 
 // ==========================================
-// 5. メモ帳機能
+// 5. 支出管理機能（カテゴリー・メモ・過去日付・月別振り返り）
 // ==========================================
-function selectNoteColor(color) {
-  state.selectedNoteColor = color;
-  const ringMap = {
-    pink: 'ring-2 ring-offset-2 ring-dustyPinkDark',
-    lavender: 'ring-2 ring-offset-2 ring-lavenderDark',
-    sage: 'ring-2 ring-offset-2 ring-sageDark'
-  };
-  document.querySelectorAll('.note-color-btn').forEach(btn => {
-    const c = btn.dataset.color;
-    btn.className = `note-color-btn w-6 h-6 rounded-full transition ${
-      c === 'pink' ? 'bg-dustyPink' : c === 'lavender' ? 'bg-lavender' : 'bg-sage'
-    } ${c === color ? ringMap[c] : ''}`;
-  });
+function selectExpenseCategoryForNew(catName) {
+  state.selectedExpenseCategoryForNew = catName;
+  renderExpenseCategoryPills();
 }
 
-function updateNoteCharCount() {
-  const len = document.getElementById('noteBodyInput').value.length;
-  document.getElementById('noteCharCount').textContent = `${len} 文字`;
-}
+function renderExpenseCategoryPills() {
+  const container = document.getElementById('expenseCategorySelectPills');
+  if (!container) return;
 
-function openNoteEditor(noteId = null) {
-  const modal = document.getElementById('noteModal');
-  const deleteBtn = document.getElementById('deleteNoteBtn');
-
-  if (noteId) {
-    const note = state.notes.find(n => n.id === noteId);
-    if (!note) return;
-    document.getElementById('noteModalTitle').textContent = 'メモを編集';
-    document.getElementById('editNoteId').value = note.id;
-    document.getElementById('noteTitleInput').value = note.title;
-    document.getElementById('noteBodyInput').value = note.body;
-    selectNoteColor(note.color || 'pink');
-    deleteBtn.classList.remove('hidden');
-  } else {
-    document.getElementById('noteModalTitle').textContent = '新しいメモ';
-    document.getElementById('editNoteId').value = '';
-    document.getElementById('noteTitleInput').value = '';
-    document.getElementById('noteBodyInput').value = '';
-    selectNoteColor('pink');
-    deleteBtn.classList.add('hidden');
+  if (!state.expenseCategories.includes(state.selectedExpenseCategoryForNew)) {
+    state.selectedExpenseCategoryForNew = state.expenseCategories[0] || '';
   }
 
-  updateNoteCharCount();
-  modal.classList.remove('hidden');
+  let html = state.expenseCategories.map(cat => {
+    const isSel = state.selectedExpenseCategoryForNew === cat;
+    return `
+      <button type="button" onclick="selectExpenseCategoryForNew('${escapeHtml(cat).replace(/'/g, "\\'")}')"
+        class="shrink-0 whitespace-nowrap text-xs px-3 py-1 rounded-full transition ${isSel ? 'font-bold bg-lavenderDark text-white' : 'font-medium bg-ecru text-warmGray'}">
+        ${escapeHtml(cat)}
+      </button>
+    `;
+  }).join('');
+
+  html += `
+    <button type="button" onclick="openExpenseCategoryModal()"
+      class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-lavenderLight text-lavenderDark font-bold border border-lavender/50 active:scale-95 transition">
+      ＋ カテゴリー
+    </button>
+  `;
+
+  container.innerHTML = html;
+}
+
+function openExpenseCategoryModal() {
+  const input = document.getElementById('expenseCategoryNameInput');
+  input.value = '';
+  document.getElementById('expenseCategoryModal').classList.remove('hidden');
+  setTimeout(() => input.focus(), 80);
+}
+
+function closeExpenseCategoryModal() {
+  document.getElementById('expenseCategoryModal').classList.add('hidden');
+}
+
+function submitExpenseCategoryModal(e) {
+  e.preventDefault();
+  const name = document.getElementById('expenseCategoryNameInput').value.trim();
+  if (!name) return;
+
+  if (state.expenseCategories.includes(name)) {
+    showToast('すでに登録されているカテゴリーです');
+    return;
+  }
+
+  state.expenseCategories.push(name);
+  state.selectedExpenseCategoryForNew = name;
+  saveAll();
+  closeExpenseCategoryModal();
+  renderExpenses();
+  showToast(`カテゴリー「${name}」を追加しました`);
+}
+
+function setExpenseFilterCategory(catVal) {
+  state.expenseFilterCategory = catVal;
+  renderExpenses();
+}
+
+async function deleteCurrentExpenseCategory() {
+  const catName = state.expenseFilterCategory;
+  if (!state.expenseCategories.includes(catName)) return;
+
+  const ok = await askConfirm(`カテゴリー「${catName}」を削除しますか？（既存の記録は「その他」または未分類として残ります）`);
+  if (!ok) return;
+
+  state.expenseCategories = state.expenseCategories.filter(c => c !== catName);
+  if (state.selectedExpenseCategoryForNew === catName) {
+    state.selectedExpenseCategoryForNew = state.expenseCategories[0] || '';
+  }
+  state.expenseFilterCategory = 'all';
+
+  saveAll();
+  renderExpenses();
+  showToast(`「${catName}」を削除しました`);
+}
+
+function shiftExpenseMonth(deltaMonths) {
+  const [yStr, mStr] = state.selectedExpenseMonth.split('-');
+  const d = new Date(Number(yStr), Number(mStr) - 1 + deltaMonths, 1);
+  state.selectedExpenseMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  renderExpenses();
+}
+
+function jumpToCurrentExpenseMonth() {
+  state.selectedExpenseMonth = getCurrentYearMonth();
+  renderExpenses();
+}
+
+function addExpense(e) {
+  e.preventDefault();
+  const amountInput = document.getElementById('expenseAmountInput');
+  const dateInput = document.getElementById('expenseDateInput');
+  const memoInput = document.getElementById('expenseMemoInput');
+
+  const amount = Math.round(Number(amountInput.value));
+  const dateStr = dateInput.value || getTodayDateString();
+  const memo = memoInput.value.trim();
+  const category = state.selectedExpenseCategoryForNew || state.expenseCategories[0] || 'その他';
+
+  if (!amount || amount <= 0) {
+    showToast('1円以上の金額を入力してください');
+    return;
+  }
+
+  state.expenses.unshift({
+    id: 'e_' + Date.now(),
+    amount,
+    date: dateStr,
+    category,
+    memo,
+    createdAt: Date.now()
+  });
+
+  // 登録した日付の月に自動で切り替えて確認しやすくする
+  const ym = dateStr.slice(0, 7);
+  if (/^\d{4}-\d{2}$/.test(ym)) {
+    state.selectedExpenseMonth = ym;
+  }
+
+  amountInput.value = '';
+  memoInput.value = '';
+  saveAll();
+  renderExpenses();
+  showToast(`${formatYen(amount)} を記録しました`);
+}
+
+function populateExpenseCategorySelect(selectEl, selectedCat) {
+  const cats = [...state.expenseCategories];
+  if (selectedCat && !cats.includes(selectedCat)) {
+    cats.push(selectedCat);
+  }
+  selectEl.innerHTML = cats.map(c =>
+    `<option value="${escapeHtml(c)}" ${c === selectedCat ? 'selected' : ''}>${escapeHtml(c)}</option>`
+  ).join('');
+}
+
+function openExpenseEditModal(id) {
+  const item = state.expenses.find(x => x.id === id);
+  if (!item) return;
+
+  document.getElementById('editExpenseId').value = item.id;
+  document.getElementById('editExpenseAmount').value = item.amount;
+  document.getElementById('editExpenseDate').value = item.date || getTodayDateString();
+  document.getElementById('editExpenseMemo').value = item.memo || '';
+  populateExpenseCategorySelect(document.getElementById('editExpenseCategorySelect'), item.category);
+
+  document.getElementById('expenseEditModal').classList.remove('hidden');
   lucide.createIcons();
 }
 
-function closeNoteEditor() {
-  document.getElementById('noteModal').classList.add('hidden');
+function closeExpenseEditModal() {
+  document.getElementById('expenseEditModal').classList.add('hidden');
 }
 
-function saveNote(e) {
+function saveEditedExpense(e) {
   e.preventDefault();
-  const id = document.getElementById('editNoteId').value;
-  const title = document.getElementById('noteTitleInput').value.trim();
-  const body = document.getElementById('noteBodyInput').value;
-  if (!title) return;
+  const id = document.getElementById('editExpenseId').value;
+  const amount = Math.round(Number(document.getElementById('editExpenseAmount').value));
+  const dateStr = document.getElementById('editExpenseDate').value || getTodayDateString();
+  const category = document.getElementById('editExpenseCategorySelect').value || 'その他';
+  const memo = document.getElementById('editExpenseMemo').value.trim();
 
-  if (id) {
-    const idx = state.notes.findIndex(n => n.id === id);
-    if (idx !== -1) {
-      state.notes[idx] = {
-        ...state.notes[idx],
-        title,
-        body,
-        color: state.selectedNoteColor,
-        updatedAt: Date.now()
-      };
-    }
-  } else {
-    state.notes.unshift({
-      id: 'n_' + Date.now(),
-      title,
-      body,
-      color: state.selectedNoteColor,
-      updatedAt: Date.now()
-    });
+  if (!amount || amount <= 0) {
+    showToast('1円以上の金額を入力してください');
+    return;
   }
 
-  saveAll();
-  renderNotes();
-  closeNoteEditor();
-  showToast('メモを保存しました');
+  const idx = state.expenses.findIndex(x => x.id === id);
+  if (idx !== -1) {
+    state.expenses[idx] = {
+      ...state.expenses[idx],
+      amount,
+      date: dateStr,
+      category,
+      memo
+    };
+    const ym = dateStr.slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) {
+      state.selectedExpenseMonth = ym;
+    }
+    saveAll();
+    renderExpenses();
+    showToast('支出を更新しました');
+  }
+  closeExpenseEditModal();
 }
 
-async function deleteCurrentNote() {
-  const id = document.getElementById('editNoteId').value;
+async function deleteCurrentExpense() {
+  const id = document.getElementById('editExpenseId').value;
   if (!id) return;
-  const ok = await askConfirm('このメモを削除しますか？');
+  const ok = await askConfirm('この支出記録を削除しますか？');
   if (!ok) return;
 
-  state.notes = state.notes.filter(n => n.id !== id);
+  state.expenses = state.expenses.filter(x => x.id !== id);
   saveAll();
-  renderNotes();
-  closeNoteEditor();
-  showToast('メモを削除しました');
+  renderExpenses();
+  closeExpenseEditModal();
+  showToast('支出を削除しました');
 }
 
-function renderNotes() {
-  const listEl = document.getElementById('notesList');
-  const query = document.getElementById('noteSearchInput').value.toLowerCase().trim();
+function renderExpenses() {
+  renderExpenseCategoryPills();
 
-  const filtered = state.notes.filter(n =>
-    n.title.toLowerCase().includes(query) || n.body.toLowerCase().includes(query)
-  );
+  const currentYm = getCurrentYearMonth();
+  const isCurrentMonth = state.selectedExpenseMonth === currentYm;
 
-  if (filtered.length === 0) {
+  document.getElementById('expenseMonthLabel').textContent = formatYearMonthLabel(state.selectedExpenseMonth);
+  const badgeEl = document.getElementById('expenseMonthBadge');
+  const jumpBtn = document.getElementById('jumpToCurrentMonthBtn');
+  if (isCurrentMonth) {
+    badgeEl.classList.remove('hidden');
+    jumpBtn.classList.add('hidden');
+  } else {
+    badgeEl.classList.add('hidden');
+    jumpBtn.classList.remove('hidden');
+  }
+
+  // 選択中の月の全支出
+  const monthItems = state.expenses
+    .filter(item => (item.date || '').startsWith(state.selectedExpenseMonth))
+    .sort((a, b) => {
+      if (a.date !== b.date) return (b.date || '').localeCompare(a.date || '');
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+  const monthTotal = monthItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  document.getElementById('expenseMonthTotal').textContent = formatYen(monthTotal);
+  document.getElementById('expenseMonthCount').textContent = `${monthItems.length} 件の記録`;
+
+  // カテゴリー別内訳（選択中の月ベース）
+  const breakdownEl = document.getElementById('expenseCategoryBreakdown');
+  if (monthItems.length === 0) {
+    breakdownEl.innerHTML = `<p class="text-[11px] text-warmGray text-center py-1">この月の記録はまだありません</p>`;
+  } else {
+    const totalsByCat = {};
+    monthItems.forEach(item => {
+      const c = item.category || 'その他';
+      totalsByCat[c] = (totalsByCat[c] || 0) + Number(item.amount || 0);
+    });
+    const sortedCats = Object.entries(totalsByCat).sort((a, b) => b[1] - a[1]);
+
+    breakdownEl.innerHTML = sortedCats.map(([catName, catSum]) => {
+      const pct = monthTotal > 0 ? Math.round((catSum / monthTotal) * 100) : 0;
+      return `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-medium text-charcoal truncate">${escapeHtml(catName)} <span class="text-[10.5px] text-warmGray">(${pct}%)</span></span>
+            <span class="font-bold text-charcoal shrink-0">${formatYen(catSum)}</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-ecru overflow-hidden">
+            <div class="h-full rounded-full bg-lavender" style="width: ${pct}%"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // フィルターバー描画
+  const filterBar = document.getElementById('expenseFilterBar');
+  const usedOtherCats = [...new Set(monthItems.map(i => i.category).filter(c => c && !state.expenseCategories.includes(c)))];
+  const filterCats = [...state.expenseCategories, ...usedOtherCats];
+  if (state.expenseFilterCategory !== 'all' && !filterCats.includes(state.expenseFilterCategory)) {
+    state.expenseFilterCategory = 'all';
+  }
+
+  let fHtml = `
+    <button type="button" onclick="setExpenseFilterCategory('all')"
+      class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-full transition ${state.expenseFilterCategory === 'all' ? 'bg-lavenderDark text-white font-bold shadow-xs' : 'bg-white text-warmGray border border-borderWarm/80'}">
+      すべて (${monthItems.length})
+    </button>
+  `;
+  filterCats.forEach(cat => {
+    const cnt = monthItems.filter(i => i.category === cat).length;
+    const isSel = state.expenseFilterCategory === cat;
+    fHtml += `
+      <button type="button" onclick="setExpenseFilterCategory('${escapeHtml(cat).replace(/'/g, "\\'")}')"
+        class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-full transition ${isSel ? 'bg-lavenderDark text-white font-bold shadow-xs' : 'bg-white text-charcoal border border-borderWarm/80'}">
+        ${escapeHtml(cat)} (${cnt})
+      </button>
+    `;
+  });
+  filterBar.innerHTML = fHtml;
+
+  // 登録済みカスタムカテゴリー選択時のみ「カテゴリーを削除」バーを表示
+  const manageBar = document.getElementById('expenseCategoryManageBar');
+  const manageLabel = document.getElementById('currentExpenseCategoryLabel');
+  if (state.expenseFilterCategory !== 'all' && state.expenseCategories.includes(state.expenseFilterCategory)) {
+    manageBar.classList.remove('hidden');
+    manageLabel.textContent = `🏷️ ${state.expenseFilterCategory}`;
+  } else {
+    manageBar.classList.add('hidden');
+  }
+
+  // 明細一覧描画
+  const filteredItems = state.expenseFilterCategory === 'all'
+    ? monthItems
+    : monthItems.filter(i => i.category === state.expenseFilterCategory);
+
+  const listEl = document.getElementById('expenseList');
+  if (filteredItems.length === 0) {
     listEl.innerHTML = `
       <div class="text-center py-10 text-warmGray text-xs bg-white/70 rounded-2xl border border-dashed border-borderWarm">
-        ${query ? '一致するメモが見つかりませんでした' : '右上の「書く」からメモを残しましょう 📝'}
+        ${state.expenseFilterCategory === 'all' ? '上のフォームから今日の支出を記録しましょう 👛' : `「${escapeHtml(state.expenseFilterCategory)}」の記録はありません`}
       </div>
     `;
     return;
   }
 
-  const borderColors = {
-    pink: 'border-l-4 border-l-dustyPink',
-    lavender: 'border-l-4 border-l-lavender',
-    sage: 'border-l-4 border-l-sage'
-  };
-
-  listEl.innerHTML = filtered.map(note => {
-    const d = new Date(note.updatedAt);
-    const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    const borderClass = borderColors[note.color] || borderColors.pink;
-
+  listEl.innerHTML = filteredItems.map(item => {
+    const dayPart = item.date ? item.date.slice(5).replace('-', '/') : '';
     return `
-      <div onclick="openNoteEditor('${note.id}')"
-        class="bg-white rounded-2xl p-4 shadow-soft border border-borderWarm/80 ${borderClass} active:scale-[0.99] transition cursor-pointer space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="text-sm font-bold text-charcoal truncate">${escapeHtml(note.title)}</h3>
-          <span class="text-[10px] text-warmGray shrink-0">${dateStr}</span>
+      <div onclick="openExpenseEditModal('${item.id}')"
+        class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 border-l-4 border-l-lavender flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition">
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[10px] font-bold bg-lavenderLight text-lavenderDark px-2 py-0.5 rounded-full">${escapeHtml(item.category || 'その他')}</span>
+            <span class="text-[10.5px] text-warmGray">${escapeHtml(dayPart)}</span>
+          </div>
+          ${item.memo ? `<p class="text-xs text-charcoal whitespace-pre-line leading-relaxed break-words">${escapeHtml(item.memo.trim())}</p>` : ''}
         </div>
-        <p class="text-xs text-warmGray line-clamp-2 whitespace-pre-line leading-relaxed">${escapeHtml((note.body || '（本文なし）').trim())}</p>
+        <div class="text-right shrink-0">
+          <p class="text-sm font-bold text-charcoal">${formatYen(item.amount)}</p>
+        </div>
       </div>
     `;
   }).join('');
@@ -1001,7 +1251,6 @@ async function pasteUrlFromClipboard() {
   }
 }
 
-// スマホから選んだ画像を長辺320px以下のJPEG(Base64)へ自動リサイズ・圧縮
 function resizeImageToDataUrl(file, maxSize = 320, quality = 0.72) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1247,9 +1496,7 @@ function renderClips() {
             </div>
           </div>
 
-          ${clip.memo ? `
-            <div onclick="openClipEditor('${clip.id}')" class="bg-ecru/80 rounded-xl px-3 py-2 text-xs text-charcoal/90 whitespace-pre-line leading-relaxed line-clamp-3 cursor-pointer">${escapeHtml(clip.memo.trim())}</div>
-          ` : ''}
+          ${clip.memo ? `<div onclick="openClipEditor('${clip.id}')" class="bg-ecru/80 rounded-xl px-3 py-2 text-xs text-charcoal/90 whitespace-pre-line leading-relaxed line-clamp-3 cursor-pointer">${escapeHtml(clip.memo.trim())}</div>` : ''}
         </div>
       </div>
     `;
@@ -1271,11 +1518,15 @@ function closeGuideModal() {
 }
 
 async function clearAllDataToStart() {
-  const ok = await askConfirm('現在のタスク・メモ・買い物リスト・Webクリップをすべて消去して空の状態にしますか？');
+  const ok = await askConfirm('現在のタスク・支出記録・買い物リスト・Webクリップをすべて消去して空の状態にしますか？');
   if (!ok) return;
 
   state.tasks = [];
-  state.notes = [];
+  state.expenses = [];
+  state.expenseCategories = ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他'];
+  state.selectedExpenseCategoryForNew = state.expenseCategories[0];
+  state.expenseFilterCategory = 'all';
+  state.selectedExpenseMonth = getCurrentYearMonth();
   state.shopping = [];
   state.shops = ['スーパー', 'ドラッグストア', '100均'];
   state.shoppingFilter = 'all';
@@ -1287,7 +1538,7 @@ async function clearAllDataToStart() {
   localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
 
   renderTasks();
-  renderNotes();
+  renderExpenses();
   renderShopping();
   renderClipFolders();
   renderClips();
@@ -1298,10 +1549,11 @@ async function clearAllDataToStart() {
 function exportBackupJson() {
   const backupData = {
     app: 'KusumiLife',
-    version: 5,
+    version: 8,
     exportedAt: new Date().toISOString(),
     tasks: state.tasks,
-    notes: state.notes,
+    expenses: state.expenses,
+    expenseCategories: state.expenseCategories,
     shops: state.shops,
     shopping: state.shopping,
     clipFolders: state.clipFolders,
@@ -1327,9 +1579,13 @@ function importBackupJson(event) {
   reader.onload = function (e) {
     try {
       const data = JSON.parse(e.target.result);
-      if (Array.isArray(data.tasks) && Array.isArray(data.notes) && Array.isArray(data.shopping)) {
+      if (Array.isArray(data.tasks) && Array.isArray(data.shopping)) {
         state.tasks = data.tasks;
-        state.notes = data.notes;
+        state.expenses = Array.isArray(data.expenses) ? data.expenses : [];
+        state.expenseCategories = Array.isArray(data.expenseCategories) && data.expenseCategories.length > 0
+          ? data.expenseCategories
+          : ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他'];
+        state.expenseFilterCategory = 'all';
         state.shops = Array.isArray(data.shops) ? data.shops : ['スーパー', 'ドラッグストア', '100均'];
         state.shopping = data.shopping.map(item => ({
           id: item.id,
@@ -1343,7 +1599,7 @@ function importBackupJson(event) {
         state.selectedClipFolderId = 'all';
         saveAll();
         renderTasks();
-        renderNotes();
+        renderExpenses();
         renderShopping();
         renderClipFolders();
         renderClips();
@@ -1376,15 +1632,19 @@ window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
 
 window.addEventListener('DOMContentLoaded', () => {
-  ['guideModal', 'noteModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
+  ['guideModal', 'expenseEditModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });
 
+  const todayStr = getTodayDateString();
+  const expDateInput = document.getElementById('expenseDateInput');
+  if (expDateInput) expDateInput.value = todayStr;
+
   document.getElementById('headerDate').textContent = formatHeaderDate();
   initData();
   renderTasks();
-  renderNotes();
+  renderExpenses();
   renderShopping();
   renderClipFolders();
   renderClips();

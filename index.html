@@ -139,20 +139,75 @@
       </section>
 
       <!-- ==========================================
-           TAB 2: メモ帳
+           TAB 2: 支出（カテゴリー・メモ・過去日付・月別振り返り）
       =========================================== -->
-      <section id="view-notes" class="hidden space-y-4">
-        <div class="flex items-center gap-2 w-full">
-          <div class="relative flex-1 min-w-0">
-            <i data-lucide="search" class="w-4 h-4 text-warmGray absolute left-3 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="noteSearchInput" oninput="renderNotes()" placeholder="メモを検索..." class="w-full bg-white border border-borderWarm/80 rounded-2xl pl-9 pr-3 py-2.5 text-sm placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/60 shadow-soft" />
+      <section id="view-expenses" class="hidden space-y-4">
+        <!-- 支出登録フォーム -->
+        <form onsubmit="addExpense(event)" class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-3 w-full">
+          <div class="flex items-center gap-2 w-full">
+            <div class="relative flex-1 min-w-0">
+              <span class="text-sm font-bold text-lavenderDark absolute left-3 top-1/2 -translate-y-1/2">¥</span>
+              <input type="number" id="expenseAmountInput" inputmode="numeric" min="1" step="1" placeholder="金額" required class="w-full min-w-0 text-base font-bold bg-ecru/80 rounded-xl pl-7 pr-3 py-2.5 placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
+            </div>
+
+            <input type="date" id="expenseDateInput" required aria-label="支出日" class="shrink-0 text-xs font-medium bg-ecru/80 text-charcoal rounded-xl px-2.5 py-3 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
+
+            <button type="submit" class="shrink-0 whitespace-nowrap bg-lavenderDark hover:opacity-90 text-white rounded-xl px-3.5 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1 shadow-xs">
+              <i data-lucide="plus" class="w-4 h-4"></i> 記録
+            </button>
           </div>
-          <button type="button" onclick="openNoteEditor()" class="shrink-0 whitespace-nowrap bg-lavenderDark hover:opacity-90 text-white rounded-2xl px-4 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-soft">
-            <i data-lucide="pen-line" class="w-4 h-4"></i> 書く
+
+          <!-- カテゴリー選択チップ（＋で自由に追加可能） -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="expenseCategorySelectPills"></div>
+
+          <!-- メモ入力 -->
+          <input type="text" id="expenseMemoInput" placeholder="メモ（例：ランチ、スーパーの食材、書籍など・任意）" maxlength="120" class="w-full text-xs bg-ecru/70 rounded-xl px-3 py-2 text-charcoal placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/50" />
+        </form>
+
+        <!-- 月切り替えカード（今月・過去月の振り返り＆合計） -->
+        <div class="bg-white rounded-2xl p-4 shadow-soft border border-borderWarm/80 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" onclick="shiftExpenseMonth(-1)" aria-label="前の月" class="w-8 h-8 rounded-full bg-ecru hover:bg-lavenderLight text-charcoal flex items-center justify-center active:scale-95 transition">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i>
+            </button>
+
+            <div class="text-center">
+              <div class="flex items-center justify-center gap-1.5">
+                <span id="expenseMonthLabel" class="text-sm font-bold text-charcoal"></span>
+                <span id="expenseMonthBadge" class="hidden text-[10px] font-bold bg-lavenderLight text-lavenderDark px-2 py-0.5 rounded-full">今月</span>
+              </div>
+              <button type="button" id="jumpToCurrentMonthBtn" onclick="jumpToCurrentExpenseMonth()" class="hidden text-[10.5px] text-lavenderDark font-medium hover:underline mt-0.5">
+                今月に戻る
+              </button>
+            </div>
+
+            <button type="button" onclick="shiftExpenseMonth(1)" aria-label="次の月" class="w-8 h-8 rounded-full bg-ecru hover:bg-lavenderLight text-charcoal flex items-center justify-center active:scale-95 transition">
+              <i data-lucide="chevron-right" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <div class="text-center pt-1 pb-2 border-b border-borderWarm/70">
+            <p class="text-[11px] text-warmGray">月間支出合計</p>
+            <p id="expenseMonthTotal" class="text-2xl font-bold text-lavenderDark mt-0.5 tracking-tight">¥0</p>
+            <p id="expenseMonthCount" class="text-[11px] text-warmGray mt-0.5">0 件の記録</p>
+          </div>
+
+          <!-- カテゴリー別内訳 -->
+          <div id="expenseCategoryBreakdown" class="space-y-2 pt-0.5"></div>
+        </div>
+
+        <!-- カテゴリー絞り込み＆削除バー -->
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" id="expenseFilterBar"></div>
+
+        <div id="expenseCategoryManageBar" class="hidden flex items-center justify-between bg-lavenderLight/70 border border-lavender/40 rounded-xl px-3 py-2 text-xs">
+          <span id="currentExpenseCategoryLabel" class="font-bold text-lavenderDark truncate"></span>
+          <button type="button" onclick="deleteCurrentExpenseCategory()" class="text-[11px] text-dustyPinkDark bg-white px-2.5 py-1 rounded-lg border border-borderWarm active:scale-95 transition shrink-0">
+            カテゴリーを削除
           </button>
         </div>
 
-        <div id="notesList" class="grid grid-cols-1 gap-3 pb-4"></div>
+        <!-- 支出明細リスト -->
+        <div id="expenseList" class="space-y-2.5 pb-4"></div>
       </section>
 
       <!-- ==========================================
@@ -225,7 +280,7 @@
 
     </main>
 
-    <!-- 下部4タブナビゲーション -->
+    <!-- 下部4タブナビゲーション（「メモ」→「支出」に差し替え） -->
     <nav class="bottom-nav fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] bg-white/95 backdrop-blur-md border-t border-borderWarm/80 shadow-nav z-30 px-2 pt-2 grid grid-cols-4 gap-1">
       <button type="button" onclick="switchTab('tasks')" id="tab-tasks" class="nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-dustyPinkDark transition">
         <div class="relative">
@@ -235,9 +290,9 @@
         <span class="text-[10.5px] font-bold mt-1">後回し</span>
       </button>
 
-      <button type="button" onclick="switchTab('notes')" id="tab-notes" class="nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-warmGray transition">
-        <i data-lucide="notebook-pen" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium mt-1">メモ</span>
+      <button type="button" onclick="switchTab('expenses')" id="tab-expenses" class="nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-warmGray transition">
+        <i data-lucide="wallet" class="w-5 h-5"></i>
+        <span class="text-[10.5px] font-medium mt-1">支出</span>
       </button>
 
       <button type="button" onclick="switchTab('shopping')" id="tab-shopping" class="nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-warmGray transition">
@@ -283,41 +338,48 @@
       </div>
     </div>
 
-    <!-- モーダル2: メモ作成・編集エディタ -->
-    <div id="noteModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+    <!-- モーダル2: 支出編集モーダル -->
+    <div id="expenseEditModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
       <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[90dvh] flex flex-col">
         <div class="flex items-center justify-between pb-3 border-b border-borderWarm">
-          <h2 id="noteModalTitle" class="text-base font-bold text-charcoal">新しいメモ</h2>
-          <button type="button" onclick="closeNoteEditor()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+          <h2 class="text-base font-bold text-charcoal">支出を編集</h2>
+          <button type="button" onclick="closeExpenseEditModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
             <i data-lucide="x" class="w-4 h-4"></i>
           </button>
         </div>
 
-        <form onsubmit="saveNote(event)" class="flex-1 flex flex-col gap-3 pt-3.5 overflow-y-auto">
-          <input type="hidden" id="editNoteId" />
+        <form onsubmit="saveEditedExpense(event)" class="flex-1 flex flex-col gap-3 pt-4 overflow-y-auto">
+          <input type="hidden" id="editExpenseId" />
 
-          <div class="flex items-center justify-between bg-white px-3.5 py-2 rounded-2xl border border-borderWarm/70">
-            <span class="text-xs font-medium text-warmGray">カラーラベル</span>
-            <div class="flex items-center gap-2.5" id="noteColorSelector">
-              <button type="button" onclick="selectNoteColor('pink')" data-color="pink" aria-label="ダスティピンク" class="note-color-btn w-6 h-6 rounded-full bg-dustyPink ring-2 ring-offset-2 ring-dustyPinkDark transition"></button>
-              <button type="button" onclick="selectNoteColor('lavender')" data-color="lavender" aria-label="ラベンダー" class="note-color-btn w-6 h-6 rounded-full bg-lavender transition"></button>
-              <button type="button" onclick="selectNoteColor('sage')" data-color="sage" aria-label="セージグリーン" class="note-color-btn w-6 h-6 rounded-full bg-sage transition"></button>
+          <div>
+            <label class="text-xs font-bold text-warmGray block mb-1">金額</label>
+            <div class="relative">
+              <span class="text-sm font-bold text-lavenderDark absolute left-3.5 top-1/2 -translate-y-1/2">¥</span>
+              <input type="number" id="editExpenseAmount" inputmode="numeric" min="1" step="1" required class="w-full bg-white rounded-2xl pl-8 pr-4 py-2.5 text-sm font-bold text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender" />
             </div>
           </div>
 
-          <input type="text" id="noteTitleInput" placeholder="タイトル（例：美容室の予約メモ）" required class="w-full bg-white rounded-2xl px-4 py-3 text-sm font-bold text-charcoal placeholder-warmGray/60 border border-borderWarm/80 focus:outline-none focus:ring-2 focus:ring-lavender" />
-
-          <div class="relative flex-1 flex flex-col">
-            <textarea id="noteBodyInput" rows="7" oninput="updateNoteCharCount()" placeholder="自由に書き留めておきましょう..." class="w-full flex-1 bg-white rounded-2xl p-4 pb-8 text-sm text-charcoal leading-relaxed placeholder-warmGray/60 border border-borderWarm/80 focus:outline-none focus:ring-2 focus:ring-lavender resize-none"></textarea>
-            <span id="noteCharCount" class="absolute bottom-2.5 right-3.5 text-[11px] text-warmGray">0 文字</span>
+          <div>
+            <label class="text-xs font-bold text-warmGray block mb-1">日付</label>
+            <input type="date" id="editExpenseDate" required class="w-full bg-white rounded-2xl px-4 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender" />
           </div>
 
-          <div class="flex items-center justify-between pt-1 pb-2">
-            <button type="button" id="deleteNoteBtn" onclick="deleteCurrentNote()" class="hidden text-xs text-dustyPinkDark font-medium px-3 py-2.5 rounded-xl bg-dustyPinkLight/80 flex items-center gap-1">
+          <div>
+            <label class="text-xs font-bold text-warmGray block mb-1">カテゴリー</label>
+            <select id="editExpenseCategorySelect" class="w-full bg-white rounded-2xl px-4 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender"></select>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold text-warmGray block mb-1">メモ（任意）</label>
+            <input type="text" id="editExpenseMemo" maxlength="120" placeholder="メモを入力..." class="w-full bg-white rounded-2xl px-4 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender" />
+          </div>
+
+          <div class="flex items-center justify-between pt-2 pb-1">
+            <button type="button" onclick="deleteCurrentExpense()" class="text-xs text-dustyPinkDark font-medium px-3 py-2.5 rounded-xl bg-dustyPinkLight/80 flex items-center gap-1">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> 削除
             </button>
-            <div class="flex gap-2 ml-auto">
-              <button type="button" onclick="closeNoteEditor()" class="px-4 py-2.5 rounded-xl text-xs font-medium bg-white text-warmGray border border-borderWarm">
+            <div class="flex gap-2">
+              <button type="button" onclick="closeExpenseEditModal()" class="px-4 py-2.5 rounded-xl text-xs font-medium bg-white text-warmGray border border-borderWarm">
                 キャンセル
               </button>
               <button type="submit" class="px-6 py-2.5 rounded-xl text-xs font-bold bg-lavenderDark text-white shadow-xs active:scale-95 transition">
@@ -329,7 +391,21 @@
       </div>
     </div>
 
-    <!-- モーダル3: Webクリップ作成・編集モーダル（スマホ画像選択のみ対応） -->
+    <!-- モーダル3: 支出カテゴリー追加モーダル -->
+    <div id="expenseCategoryModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center px-6">
+      <div class="animate-fade-up bg-white w-full max-w-[340px] rounded-3xl p-5 shadow-2xl border border-borderWarm space-y-4">
+        <h3 class="text-sm font-bold text-charcoal text-center">新しい支出カテゴリーを追加</h3>
+        <form onsubmit="submitExpenseCategoryModal(event)" class="space-y-3">
+          <input type="text" id="expenseCategoryNameInput" placeholder="例：医療費、サブスク、美容代、ペット" required maxlength="20" class="w-full bg-ecru rounded-2xl px-4 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender" />
+          <div class="flex gap-2">
+            <button type="button" onclick="closeExpenseCategoryModal()" class="flex-1 py-2.5 rounded-xl text-xs font-medium bg-ecru text-warmGray">やめる</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-lavenderDark text-white">追加する</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- モーダル4: Webクリップ作成・編集モーダル（スマホ画像選択のみ対応） -->
     <div id="clipModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
       <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[92dvh] flex flex-col">
         <div class="flex items-center justify-between pb-3 border-b border-borderWarm">
@@ -370,7 +446,6 @@
             <select id="clipFolderSelect" class="w-full bg-white rounded-2xl px-4 py-2.5 text-sm text-charcoal border border-borderWarm/80 focus:outline-none focus:ring-2 focus:ring-dustyBlue"></select>
           </div>
 
-          <!-- サムネイル画像（任意・スマホから画像を選ぶのみ） -->
           <div>
             <label class="text-xs font-bold text-warmGray block mb-1">サムネイル画像（任意）</label>
             <div class="bg-white rounded-2xl p-3 border border-borderWarm/80 flex items-center gap-3">
@@ -415,7 +490,7 @@
       </div>
     </div>
 
-    <!-- モーダル4: フォルダ作成・名前変更モーダル -->
+    <!-- モーダル5: フォルダ作成・名前変更モーダル -->
     <div id="folderModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center px-6">
       <div class="animate-fade-up bg-white w-full max-w-[340px] rounded-3xl p-5 shadow-2xl border border-borderWarm space-y-4">
         <h3 id="folderModalTitle" class="text-sm font-bold text-charcoal text-center">新しいフォルダを作成</h3>
@@ -429,7 +504,7 @@
       </div>
     </div>
 
-    <!-- モーダル5: お店タグ追加モーダル -->
+    <!-- モーダル6: お店タグ追加モーダル -->
     <div id="shopTagModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center px-6">
       <div class="animate-fade-up bg-white w-full max-w-[340px] rounded-3xl p-5 shadow-2xl border border-borderWarm space-y-4">
         <h3 class="text-sm font-bold text-charcoal text-center">よく行くお店を追加</h3>
@@ -443,7 +518,7 @@
       </div>
     </div>
 
-    <!-- モーダル6: 設定・データ管理・バックアップ -->
+    <!-- モーダル7: 設定・データ管理・バックアップ -->
     <div id="guideModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
       <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[88dvh] overflow-y-auto">
         <div class="flex items-center justify-between pb-3 border-b border-borderWarm">
@@ -485,7 +560,7 @@
               <i data-lucide="shield-check" class="w-4 h-4"></i> 3. データのバックアップ・復元
             </p>
             <p class="text-warmGray">
-              タスク・メモ・買い物リスト（お店タグ含む）・Webクリップ（サムネイル画像含む）をまとめて保存・復元できます。
+              タスク・支出記録・買い物リスト・Webクリップをまとめて保存・復元できます。
             </p>
             <div class="flex gap-2">
               <button type="button" onclick="exportBackupJson()" class="flex-1 bg-sageLight text-sageDark font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1 active:scale-95 transition">
