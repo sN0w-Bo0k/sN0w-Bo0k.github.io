@@ -1319,11 +1319,7 @@ function openAnnualReportModal() {
                 <span class="text-xs font-bold text-charcoal">${formatYen(mTotal)}（${mItems.length}件）</span>
               </div>
 
-              ${mMemo ? `
-                <div class="bg-white rounded-xl px-3 py-2 border border-borderWarm/60 text-[11px] text-charcoal whitespace-pre-line">
-                  <span class="font-bold text-warmGray mr-1">月メモ:</span>${escapeHtml(mMemo)}
-                </div>
-              ` : ''}
+              ${mMemo ? `<div class="bg-white rounded-xl px-3 py-2 border border-borderWarm/60 text-[11px] text-charcoal whitespace-pre-line leading-relaxed"><span class="font-bold text-warmGray mr-1">月メモ:</span>${escapeHtml(mMemo.trim())}</div>` : ''}
 
               ${mCatEntries.length > 0 ? `
                 <div class="flex flex-wrap gap-1.5">
@@ -2231,3 +2227,54 @@ window.addEventListener('DOMContentLoaded', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 });
+
+
+// 月メモ入力欄の縦幅ドラッグ調整（iOS Safari対応）
+(function initMonthMemoResizeHandle() {
+  document.addEventListener('DOMContentLoaded', () => {
+    const handle = document.getElementById('monthMemoResizeHandle');
+    const textarea = document.getElementById('expenseMonthMemoInput');
+    if (!handle || !textarea) return;
+
+    let startY = 0;
+    let startHeight = 0;
+    let dragging = false;
+
+    const minHeight = 58;
+    const maxHeight = 360;
+
+    function onPointerMove(e) {
+      if (!dragging) return;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      const nextHeight = Math.min(maxHeight, Math.max(minHeight, startHeight + (clientY - startY)));
+      textarea.style.height = nextHeight + 'px';
+      if (e.cancelable) e.preventDefault();
+    }
+
+    function stopDrag() {
+      if (!dragging) return;
+      dragging = false;
+      document.removeEventListener('mousemove', onPointerMove);
+      document.removeEventListener('mouseup', stopDrag);
+      document.removeEventListener('touchmove', onPointerMove);
+      document.removeEventListener('touchend', stopDrag);
+    }
+
+    handle.addEventListener('mousedown', (e) => {
+      dragging = true;
+      startY = e.clientY;
+      startHeight = textarea.getBoundingClientRect().height;
+      document.addEventListener('mousemove', onPointerMove);
+      document.addEventListener('mouseup', stopDrag);
+    });
+
+    handle.addEventListener('touchstart', (e) => {
+      if (!e.touches || e.touches.length === 0) return;
+      dragging = true;
+      startY = e.touches[0].clientY;
+      startHeight = textarea.getBoundingClientRect().height;
+      document.addEventListener('touchmove', onPointerMove, { passive: false });
+      document.addEventListener('touchend', stopDrag);
+    }, { passive: true });
+  });
+})();

@@ -217,7 +217,10 @@
             </label>
             <span class="text-[10px] text-warmGray">※合計には加算されません</span>
           </div>
-          <textarea id="expenseMonthMemoInput" rows="2" oninput="saveCurrentMonthMemo(this.value)" placeholder="ポイント購入の控えや引き落とし予定など、自由にメモできます" class="w-full text-xs bg-ecru/70 rounded-xl px-3 py-2 text-charcoal placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/50 resize-none leading-relaxed"></textarea>
+          <textarea id="expenseMonthMemoInput" rows="2" oninput="saveCurrentMonthMemo(this.value)" placeholder="ポイント購入の控えや引き落とし予定など、自由にメモできます" class="w-full min-h-[58px] max-h-[360px] text-xs bg-ecru/70 rounded-t-xl rounded-b-md px-3 py-2 text-charcoal placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/50 resize-y leading-relaxed block"></textarea>
+          <div id="monthMemoResizeHandle" title="上下にドラッグして高さを調整" class="h-5 -mt-1 bg-ecru/90 hover:bg-lavenderLight/80 border border-t-0 border-borderWarm/70 rounded-b-xl flex items-center justify-center cursor-ns-resize touch-none select-none transition">
+            <span class="w-8 h-1 rounded-full bg-warmGray/45"></span>
+          </div>
         </div>
 
         <!-- カテゴリー絞り込み＆削除バー -->
