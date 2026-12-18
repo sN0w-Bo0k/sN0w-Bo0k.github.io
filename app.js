@@ -9,6 +9,7 @@ const STORAGE_KEYS = {
   FIXED_APPLIED_MONTHS: 'yuru_tool_fixed_applied_v15',
   EXPENSE_MONTH_MEMOS: 'yuru_tool_month_memos_v15',
   SHOPPING: 'kusumi_app_shopping_v3',
+  SHOPPING_MEMO: 'yuru_tool_shopping_memo_v18',
   SHOPS: 'kusumi_app_shops_v4',
   INCLUDE_ANYWHERE: 'kusumi_app_include_anywhere_v4',
   CLIPS: 'kusumi_app_clips_v3',
@@ -62,6 +63,7 @@ let state = {
   tasks: [],
   shops: [],
   shopping: [],
+  shoppingMemo: '',
   clipFolders: [],
   clips: []
 };
@@ -198,6 +200,7 @@ function initData() {
       shop: item.shop || '',
       checked: !!item.checked
     }));
+    state.shoppingMemo = localStorage.getItem(STORAGE_KEYS.SHOPPING_MEMO) || '';
     state.clipFolders = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIP_FOLDERS) || '[]');
     state.clips = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIPS) || '[]').map(c => ({
       ...c,
@@ -216,6 +219,7 @@ function saveAll() {
     localStorage.setItem(STORAGE_KEYS.EXPENSE_MONTH_MEMOS, JSON.stringify(state.expenseMonthMemos));
     localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(state.shops));
     localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(state.shopping));
+    localStorage.setItem(STORAGE_KEYS.SHOPPING_MEMO, state.shoppingMemo || '');
     localStorage.setItem(STORAGE_KEYS.INCLUDE_ANYWHERE, String(state.includeAnywhere));
     localStorage.setItem(STORAGE_KEYS.CLIP_FOLDERS, JSON.stringify(state.clipFolders));
     localStorage.setItem(STORAGE_KEYS.CLIPS, JSON.stringify(state.clips));
@@ -953,23 +957,59 @@ function populateFixedDaySelect() {
   sel.innerHTML = opts;
 }
 
+function resetFixedExpenseForm() {
+  document.getElementById('editFixedExpenseId').value = '';
+  document.getElementById('fixedExpenseFormTitle').textContent = '新しい固定費を追加';
+  document.getElementById('fixedExpenseSubmitBtn').textContent = '追加';
+  document.getElementById('cancelEditFixedBtn').classList.add('hidden');
+  document.getElementById('fixedExpenseAmountInput').value = '';
+  document.getElementById('fixedExpenseMemoInput').value = '';
+  document.getElementById('fixedExpenseDaySelect').value = '1';
+}
+
+function startEditFixedExpense(id) {
+  const fx = state.fixedExpenses.find(f => f.id === id);
+  if (!fx) return;
+
+  document.getElementById('editFixedExpenseId').value = fx.id;
+  document.getElementById('fixedExpenseFormTitle').textContent = '固定費を編集';
+  document.getElementById('fixedExpenseSubmitBtn').textContent = '更新';
+  document.getElementById('cancelEditFixedBtn').classList.remove('hidden');
+
+  document.getElementById('fixedExpenseAmountInput').value = fx.amount;
+  document.getElementById('fixedExpenseDaySelect').value = String(Math.min(28, Math.max(1, Number(fx.day) || 1)));
+  populateExpenseCategorySelect(
+    document.getElementById('fixedExpenseCategorySelect'),
+    fx.category || UNCATEGORIZED_EXPENSE_CAT
+  );
+  document.getElementById('fixedExpenseMemoInput').value = fx.memo || '';
+  document.getElementById('fixedExpenseAmountInput').focus();
+}
+
+function cancelEditFixedExpense() {
+  resetFixedExpenseForm();
+}
+
 function openFixedExpensesModal() {
   populateFixedDaySelect();
   populateExpenseCategorySelect(
     document.getElementById('fixedExpenseCategorySelect'),
     state.selectedExpenseCategoryForNew || state.expenseCategories[0] || UNCATEGORIZED_EXPENSE_CAT
   );
+  resetFixedExpenseForm();
   renderFixedExpensesList();
   document.getElementById('fixedExpensesModal').classList.remove('hidden');
   lucide.createIcons();
 }
 
 function closeFixedExpensesModal() {
+  resetFixedExpenseForm();
   document.getElementById('fixedExpensesModal').classList.add('hidden');
 }
 
-function addFixedExpense(e) {
+function saveFixedExpense(e) {
   e.preventDefault();
+  const editId = document.getElementById('editFixedExpenseId').value;
   const amount = Math.round(Number(document.getElementById('fixedExpenseAmountInput').value));
   const day = Number(document.getElementById('fixedExpenseDaySelect').value) || 1;
   const category = document.getElementById('fixedExpenseCategorySelect').value || UNCATEGORIZED_EXPENSE_CAT;
@@ -980,16 +1020,36 @@ function addFixedExpense(e) {
     return;
   }
 
+  const clampedDay = Math.min(28, Math.max(1, day));
+
+  if (editId) {
+    const idx = state.fixedExpenses.findIndex(f => f.id === editId);
+    if (idx !== -1) {
+      state.fixedExpenses[idx] = {
+        ...state.fixedExpenses[idx],
+        amount,
+        day: clampedDay,
+        category,
+        memo
+      };
+      saveAll();
+      resetFixedExpenseForm();
+      renderFixedExpensesList();
+      renderFixedExpensesStatus();
+      showToast('固定費を更新しました');
+      return;
+    }
+  }
+
   state.fixedExpenses.push({
     id: 'fx_' + Date.now(),
     amount,
-    day: Math.min(28, Math.max(1, day)),
+    day: clampedDay,
     category,
     memo
   });
 
-  document.getElementById('fixedExpenseAmountInput').value = '';
-  document.getElementById('fixedExpenseMemoInput').value = '';
+  resetFixedExpenseForm();
   saveAll();
   renderFixedExpensesList();
   renderFixedExpensesStatus();
@@ -999,6 +1059,9 @@ function addFixedExpense(e) {
 async function deleteFixedExpense(id) {
   const ok = await askConfirm('この固定費を削除しますか？');
   if (!ok) return;
+  if (document.getElementById('editFixedExpenseId').value === id) {
+    resetFixedExpenseForm();
+  }
   state.fixedExpenses = state.fixedExpenses.filter(f => f.id !== id);
   saveAll();
   renderFixedExpensesList();
@@ -1016,7 +1079,7 @@ function renderFixedExpensesList() {
   }
 
   listEl.innerHTML = state.fixedExpenses.map(fx => `
-    <div class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2">
+    <div onclick="startEditFixedExpense('${fx.id}')" class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2 cursor-pointer hover:border-lavender transition">
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5 flex-wrap">
           <span class="text-[10px] font-bold bg-lavenderLight text-lavenderDark px-2 py-0.5 rounded-full">${escapeHtml(fx.category || UNCATEGORIZED_EXPENSE_CAT)}</span>
@@ -1026,7 +1089,7 @@ function renderFixedExpensesList() {
       </div>
       <div class="flex items-center gap-2 shrink-0">
         <span class="text-xs font-bold text-charcoal">${formatYen(fx.amount)}</span>
-        <button type="button" onclick="deleteFixedExpense('${fx.id}')" aria-label="削除" class="p-1.5 text-warmGray/60 hover:text-dustyPinkDark">
+        <button type="button" onclick="event.stopPropagation(); deleteFixedExpense('${fx.id}')" aria-label="削除" class="p-1.5 text-warmGray/60 hover:text-dustyPinkDark">
           <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
         </button>
       </div>
@@ -1502,6 +1565,7 @@ async function deleteCurrentShop() {
   state.shops = state.shops.filter(s => s !== shopName);
   if (state.selectedShopForNew === shopName) state.selectedShopForNew = '';
   state.shoppingFilter = 'all';
+        state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
 
   saveAll();
   renderShopSelectPills();
@@ -1660,7 +1724,21 @@ function renderShopping() {
     `;
   }).join('');
 
+  renderShoppingMemoInput();
   lucide.createIcons();
+}
+
+function saveShoppingMemo(val) {
+  state.shoppingMemo = val || '';
+  saveAll();
+}
+
+function renderShoppingMemoInput() {
+  const input = document.getElementById('shoppingMemoInput');
+  if (!input) return;
+  if (document.activeElement !== input) {
+    input.value = state.shoppingMemo || '';
+  }
 }
 
 // ==========================================
@@ -2107,6 +2185,7 @@ async function clearAllDataToStart() {
   state.shopping = [];
   state.shops = ['スーパー', 'ドラッグストア', '100均'];
   state.shoppingFilter = 'all';
+        state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
   state.selectedShopForNew = '';
   state.clips = [];
   state.clipFolders = [];
@@ -2136,6 +2215,7 @@ function exportBackupJson() {
     expenseCategories: state.expenseCategories,
     shops: state.shops,
     shopping: state.shopping,
+    shoppingMemo: state.shoppingMemo,
     clipFolders: state.clipFolders,
     clips: state.clips
   };
@@ -2178,6 +2258,7 @@ function importBackupJson(event) {
           checked: !!item.checked
         }));
         state.shoppingFilter = 'all';
+        state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
         state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
@@ -2261,6 +2342,89 @@ function moveReorderItem(index, delta) {
   lucide.createIcons();
 }
 
+function applyReorderMove(fromIdx, toIdx) {
+  if (fromIdx === toIdx) return;
+  if (reorderTargetType === 'expenseCategories') {
+    const movable = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT);
+    if (fromIdx < 0 || fromIdx >= movable.length || toIdx < 0 || toIdx >= movable.length) return;
+    const [item] = movable.splice(fromIdx, 1);
+    movable.splice(toIdx, 0, item);
+    state.expenseCategories = [...movable, UNCATEGORIZED_EXPENSE_CAT];
+    saveAll();
+    renderExpenses();
+  } else if (reorderTargetType === 'shops') {
+    const arr = state.shops;
+    if (fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length) return;
+    const [item] = arr.splice(fromIdx, 1);
+    arr.splice(toIdx, 0, item);
+    saveAll();
+    renderShopping();
+  } else if (reorderTargetType === 'clipFolders') {
+    const arr = state.clipFolders;
+    if (fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length) return;
+    const [item] = arr.splice(fromIdx, 1);
+    arr.splice(toIdx, 0, item);
+    saveAll();
+    renderClipFolders();
+    renderClips();
+  }
+  renderReorderList();
+  lucide.createIcons();
+}
+
+let dragState = { active: false, fromIdx: -1, pointerId: null };
+
+function bindReorderDragHandles() {
+  const listEl = document.getElementById('reorderList');
+  if (!listEl) return;
+
+  const handles = listEl.querySelectorAll('[data-drag-handle]');
+  handles.forEach(handle => {
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const fromIdx = Number(handle.getAttribute('data-index'));
+      dragState = { active: true, fromIdx, pointerId: e.pointerId };
+      const row = handle.closest('[data-reorder-row]');
+      if (row) row.classList.add('ring-2', 'ring-lavender', 'bg-lavenderLight/40');
+      handle.setPointerCapture(e.pointerId);
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragState.active || dragState.pointerId !== e.pointerId) return;
+      const rows = Array.from(listEl.querySelectorAll('[data-reorder-row]'));
+      rows.forEach(r => r.classList.remove('border-t-2', 'border-t-lavenderDark'));
+      const targetRow = rows.find(r => {
+        const rect = r.getBoundingClientRect();
+        return e.clientY >= rect.top && e.clientY <= rect.bottom;
+      });
+      if (targetRow) {
+        targetRow.classList.add('border-t-2', 'border-t-lavenderDark');
+      }
+    });
+
+    const finishDrag = (e) => {
+      if (!dragState.active || dragState.pointerId !== e.pointerId) return;
+      const rows = Array.from(listEl.querySelectorAll('[data-reorder-row]'));
+      let toIdx = dragState.fromIdx;
+      rows.forEach((r, idx) => {
+        const rect = r.getBoundingClientRect();
+        if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
+          toIdx = idx;
+        }
+        r.classList.remove('ring-2', 'ring-lavender', 'bg-lavenderLight/40', 'border-t-2', 'border-t-lavenderDark');
+      });
+      const fromIdx = dragState.fromIdx;
+      dragState = { active: false, fromIdx: -1, pointerId: null };
+      if (toIdx !== fromIdx) {
+        applyReorderMove(fromIdx, toIdx);
+      }
+    };
+
+    handle.addEventListener('pointerup', finishDrag);
+    handle.addEventListener('pointercancel', finishDrag);
+  });
+}
+
 function renderReorderList() {
   const listEl = document.getElementById('reorderList');
   if (!listEl) return;
@@ -2283,9 +2447,13 @@ function renderReorderList() {
   }
 
   let html = items.map((item, idx) => `
-    <div class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <span class="text-[11px] font-bold text-warmGray w-5 text-center shrink-0">${idx + 1}</span>
+    <div data-reorder-row data-index="${idx}" class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2 transition">
+      <div class="flex items-center gap-2 min-w-0">
+        <button type="button" data-drag-handle data-index="${idx}" aria-label="ドラッグして並び替え"
+          class="w-7 h-8 rounded-lg bg-ecru/80 text-warmGray flex items-center justify-center touch-none cursor-grab active:cursor-grabbing shrink-0">
+          <i data-lucide="grip-vertical" class="w-4 h-4"></i>
+        </button>
+        <span class="text-[11px] font-bold text-warmGray w-4 text-center shrink-0">${idx + 1}</span>
         <span class="text-sm font-medium text-charcoal truncate">${escapeHtml(item.label)}</span>
       </div>
       <div class="flex items-center gap-1 shrink-0">
@@ -2314,6 +2482,7 @@ function renderReorderList() {
   }
 
   listEl.innerHTML = html;
+  bindReorderDragHandles();
 }
 
 // ==========================================
@@ -2360,9 +2529,57 @@ window.addEventListener('DOMContentLoaded', () => {
 // 月メモ入力欄の縦幅ドラッグ調整（iOS Safari対応）
 (function initMonthMemoResizeHandle() {
   document.addEventListener('DOMContentLoaded', () => {
-    const handle = document.getElementById('monthMemoResizeHandle');
-    const textarea = document.getElementById('expenseMonthMemoInput');
-    if (!handle || !textarea) return;
+    function bindResize(handleId, textareaId) {
+      const handle = document.getElementById(handleId);
+      const textarea = document.getElementById(textareaId);
+      if (!handle || !textarea) return;
+
+      let startY = 0;
+      let startHeight = 0;
+      let dragging = false;
+
+      const minHeight = 58;
+      const maxHeight = 360;
+
+      function onPointerMove(e) {
+        if (!dragging) return;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        const nextHeight = Math.min(maxHeight, Math.max(minHeight, startHeight + (clientY - startY)));
+        textarea.style.height = nextHeight + 'px';
+        if (e.cancelable) e.preventDefault();
+      }
+
+      function stopDrag() {
+        if (!dragging) return;
+        dragging = false;
+        document.removeEventListener('mousemove', onPointerMove);
+        document.removeEventListener('mouseup', stopDrag);
+        document.removeEventListener('touchmove', onPointerMove);
+        document.removeEventListener('touchend', stopDrag);
+      }
+
+      handle.addEventListener('mousedown', (e) => {
+        dragging = true;
+        startY = e.clientY;
+        startHeight = textarea.getBoundingClientRect().height;
+        document.addEventListener('mousemove', onPointerMove);
+        document.addEventListener('mouseup', stopDrag);
+      });
+
+      handle.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length === 0) return;
+        dragging = true;
+        startY = e.touches[0].clientY;
+        startHeight = textarea.getBoundingClientRect().height;
+        document.addEventListener('touchmove', onPointerMove, { passive: false });
+        document.addEventListener('touchend', stopDrag);
+      }, { passive: true });
+    }
+
+    bindResize('monthMemoResizeHandle', 'expenseMonthMemoInput');
+    bindResize('shoppingMemoResizeHandle', 'shoppingMemoInput');
+    return;
+    const _unused = null;
 
     let startY = 0;
     let startHeight = 0;

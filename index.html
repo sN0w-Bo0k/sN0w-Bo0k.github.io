@@ -303,7 +303,22 @@
           </button>
         </div>
 
-        <div id="shoppingList" class="space-y-2 pb-4"></div>
+        <div id="shoppingList" class="space-y-2 pb-2"></div>
+
+        <!-- 買い物メモ（画面下部の自由記入欄・縦幅調整可） -->
+        <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-1.5 mb-4">
+          <div class="flex items-center justify-between">
+            <label for="shoppingMemoInput" class="text-xs font-bold text-charcoal flex items-center gap-1.5">
+              <i data-lucide="sticky-note" class="w-3.5 h-3.5 text-sageDark"></i>
+              <span>買い物メモ</span>
+            </label>
+            <span class="text-[10px] text-warmGray">※自動保存</span>
+          </div>
+          <textarea id="shoppingMemoInput" rows="2" oninput="saveShoppingMemo(this.value)" placeholder="予算の目安や、売り場メモ・プレゼントの補足など" class="w-full min-h-[58px] max-h-[360px] text-xs bg-ecru/70 rounded-t-xl rounded-b-md px-3 py-2 text-charcoal placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-sage/50 resize-y leading-relaxed block"></textarea>
+          <div id="shoppingMemoResizeHandle" title="上下にドラッグして高さを調整" class="h-5 -mt-1 bg-ecru/90 hover:bg-sageLight/80 border border-t-0 border-borderWarm/70 rounded-b-xl flex items-center justify-center cursor-ns-resize touch-none select-none transition">
+            <span class="w-8 h-1 rounded-full bg-warmGray/45"></span>
+          </div>
+        </div>
       </section>
 
       <!-- ==========================================
@@ -687,8 +702,14 @@
         </div>
 
         <div class="flex-1 overflow-y-auto pt-3.5 space-y-4">
-          <form onsubmit="addFixedExpense(event)" class="bg-white rounded-2xl p-3.5 border border-borderWarm/80 space-y-2.5">
-            <p class="text-xs font-bold text-charcoal">新しい固定費を追加</p>
+          <form onsubmit="saveFixedExpense(event)" class="bg-white rounded-2xl p-3.5 border border-borderWarm/80 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <p id="fixedExpenseFormTitle" class="text-xs font-bold text-charcoal">新しい固定費を追加</p>
+              <button type="button" id="cancelEditFixedBtn" onclick="cancelEditFixedExpense()" class="hidden text-[11px] text-warmGray hover:text-charcoal underline">
+                編集をやめる
+              </button>
+            </div>
+            <input type="hidden" id="editFixedExpenseId" />
             <div class="flex items-center gap-2">
               <div class="relative flex-1 min-w-0">
                 <span class="text-xs font-bold text-lavenderDark absolute left-3 top-1/2 -translate-y-1/2">¥</span>
@@ -700,7 +721,7 @@
             <select id="fixedExpenseCategorySelect" class="w-full text-xs bg-ecru/80 text-charcoal rounded-xl px-3 py-2 border border-borderWarm/60 focus:outline-none"></select>
             <div class="flex items-center gap-2">
               <input type="text" id="fixedExpenseMemoInput" maxlength="120" placeholder="項目名・メモ（例：動画サブスク、ジム代）" class="flex-1 min-w-0 text-xs bg-ecru/80 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
-              <button type="submit" class="shrink-0 bg-lavenderDark text-white rounded-xl px-3.5 py-2 text-xs font-bold active:scale-95 transition">
+              <button type="submit" id="fixedExpenseSubmitBtn" class="shrink-0 bg-lavenderDark text-white rounded-xl px-3.5 py-2 text-xs font-bold active:scale-95 transition">
                 追加
               </button>
             </div>
