@@ -645,6 +645,34 @@
 
 
 
+
+    <!-- モーダル10: 並び替えモーダル（カテゴリー・お店・フォルダ共用） -->
+    <div id="reorderModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[85dvh] flex flex-col">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm shrink-0">
+          <h2 id="reorderModalTitle" class="text-base font-bold text-charcoal flex items-center gap-1.5">
+            <i data-lucide="arrow-up-down" class="w-4 h-4 text-lavenderDark"></i>
+            <span>並び順を変更</span>
+          </h2>
+          <button type="button" onclick="closeReorderModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <p id="reorderModalHint" class="text-[11px] text-warmGray pt-3 pb-2 shrink-0">
+          上下ボタンで順番を変えると、登録時の選択と絞り込みバーの両方に反映されます。
+        </p>
+
+        <div id="reorderList" class="flex-1 overflow-y-auto space-y-2 pb-2"></div>
+
+        <div class="pt-3 border-t border-borderWarm flex justify-end shrink-0">
+          <button type="button" onclick="closeReorderModal()" class="px-6 py-2.5 rounded-xl text-xs font-bold bg-charcoal text-white active:scale-95 transition">
+            完了
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- モーダル9: 固定費・サブスク管理モーダル -->
     <div id="fixedExpensesModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
       <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[90dvh] flex flex-col">

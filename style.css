@@ -95,6 +95,7 @@ input[type="date"]::-webkit-date-and-time-value {
   #confirmDialog,
   #guideModal,
   #fixedExpensesModal,
+  #reorderModal,
   #expenseEditModal,
   #expenseCategoryModal,
   #taskEditModal,

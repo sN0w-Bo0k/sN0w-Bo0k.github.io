@@ -570,6 +570,10 @@ function renderExpenseCategoryPills() {
       class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-lavenderLight text-lavenderDark font-bold border border-lavender/50 active:scale-95 transition">
       ＋ カテゴリー
     </button>
+    <button type="button" onclick="openReorderModal('expenseCategories')"
+      class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-white text-warmGray font-bold border border-borderWarm active:scale-95 transition">
+      ⇅ 並び替え
+    </button>
   `;
 
   container.innerHTML = html;
@@ -1434,6 +1438,10 @@ function renderShopSelectPills() {
       class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-sageLight text-sageDark font-bold border border-sage/40 active:scale-95 transition">
       ＋ お店
     </button>
+    <button type="button" onclick="openReorderModal('shops')"
+      class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-white text-warmGray font-bold border border-borderWarm active:scale-95 transition">
+      ⇅ 並び替え
+    </button>
   `;
 
   container.innerHTML = html;
@@ -1704,6 +1712,10 @@ function renderClipFolders() {
     <button type="button" onclick="openFolderModal('create')"
       class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-full bg-dustyBlueLight text-dustyBlueDark font-bold border border-dustyBlue/40 active:scale-95 transition">
       ＋ フォルダ
+    </button>
+    <button type="button" onclick="openReorderModal('clipFolders')"
+      class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1.5 rounded-full bg-white text-warmGray font-bold border border-borderWarm active:scale-95 transition">
+      ⇅ 並び替え
     </button>
   `;
 
@@ -2188,6 +2200,122 @@ function importBackupJson(event) {
   event.target.value = '';
 }
 
+
+// ==========================================
+// 8-2. 並び替えモーダル（カテゴリー・お店・フォルダ）
+// ==========================================
+let reorderTargetType = '';
+
+function openReorderModal(type) {
+  reorderTargetType = type;
+  const titleMap = {
+    expenseCategories: '支出カテゴリーの並び替え',
+    shops: 'お店の並び替え',
+    clipFolders: 'クリップフォルダの並び替え'
+  };
+  const hintMap = {
+    expenseCategories: '上下ボタンで順番を変えると、登録時の選択と絞り込みバーの両方に反映されます（「未分類」は末尾に固定）。',
+    shops: '上下ボタンで順番を変えると、追加時の選択と絞り込みバーの両方に反映されます。',
+    clipFolders: '上下ボタンで順番を変えると、フォルダ選択と絞り込みバーの両方に反映されます。'
+  };
+
+  document.getElementById('reorderModalTitle').querySelector('span').textContent = titleMap[type] || '並び順を変更';
+  document.getElementById('reorderModalHint').textContent = hintMap[type] || '';
+  renderReorderList();
+  document.getElementById('reorderModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeReorderModal() {
+  document.getElementById('reorderModal').classList.add('hidden');
+  reorderTargetType = '';
+}
+
+function moveReorderItem(index, delta) {
+  const targetIdx = index + delta;
+  if (reorderTargetType === 'expenseCategories') {
+    const movable = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT);
+    if (targetIdx < 0 || targetIdx >= movable.length) return;
+    const [item] = movable.splice(index, 1);
+    movable.splice(targetIdx, 0, item);
+    state.expenseCategories = [...movable, UNCATEGORIZED_EXPENSE_CAT];
+    saveAll();
+    renderExpenses();
+  } else if (reorderTargetType === 'shops') {
+    const arr = state.shops;
+    if (targetIdx < 0 || targetIdx >= arr.length) return;
+    const [item] = arr.splice(index, 1);
+    arr.splice(targetIdx, 0, item);
+    saveAll();
+    renderShopping();
+  } else if (reorderTargetType === 'clipFolders') {
+    const arr = state.clipFolders;
+    if (targetIdx < 0 || targetIdx >= arr.length) return;
+    const [item] = arr.splice(index, 1);
+    arr.splice(targetIdx, 0, item);
+    saveAll();
+    renderClipFolders();
+    renderClips();
+  }
+  renderReorderList();
+  lucide.createIcons();
+}
+
+function renderReorderList() {
+  const listEl = document.getElementById('reorderList');
+  if (!listEl) return;
+
+  let items = [];
+  let lockedLastLabel = '';
+
+  if (reorderTargetType === 'expenseCategories') {
+    items = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT).map(name => ({ label: name }));
+    lockedLastLabel = UNCATEGORIZED_EXPENSE_CAT;
+  } else if (reorderTargetType === 'shops') {
+    items = state.shops.map(name => ({ label: name }));
+  } else if (reorderTargetType === 'clipFolders') {
+    items = state.clipFolders.map(f => ({ label: f.name }));
+  }
+
+  if (items.length === 0 && !lockedLastLabel) {
+    listEl.innerHTML = `<div class="text-center py-8 text-xs text-warmGray bg-white/70 rounded-2xl border border-dashed border-borderWarm">並び替えできる項目がありません</div>`;
+    return;
+  }
+
+  let html = items.map((item, idx) => `
+    <div class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="text-[11px] font-bold text-warmGray w-5 text-center shrink-0">${idx + 1}</span>
+        <span class="text-sm font-medium text-charcoal truncate">${escapeHtml(item.label)}</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="moveReorderItem(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} aria-label="上へ移動"
+          class="w-8 h-8 rounded-xl bg-ecru text-charcoal flex items-center justify-center active:scale-95 transition disabled:opacity-30">
+          <i data-lucide="chevron-up" class="w-4 h-4"></i>
+        </button>
+        <button type="button" onclick="moveReorderItem(${idx}, 1)" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="下へ移動"
+          class="w-8 h-8 rounded-xl bg-ecru text-charcoal flex items-center justify-center active:scale-95 transition disabled:opacity-30">
+          <i data-lucide="chevron-down" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  `).join('');
+
+  if (lockedLastLabel) {
+    html += `
+      <div class="bg-ecru/80 rounded-2xl px-3.5 py-2.5 border border-borderWarm/70 flex items-center justify-between gap-2 opacity-80">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-[11px] font-bold text-warmGray w-5 text-center shrink-0">-</span>
+          <span class="text-sm font-medium text-warmGray truncate">${escapeHtml(lockedLastLabel)}</span>
+        </div>
+        <span class="text-[10px] font-bold text-warmGray bg-white px-2 py-0.5 rounded-full border border-borderWarm shrink-0">末尾固定</span>
+      </div>
+    `;
+  }
+
+  listEl.innerHTML = html;
+}
+
 // ==========================================
 // 9. オフライン検知 & Service Worker登録
 // ==========================================
@@ -2204,7 +2332,7 @@ window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
 
 window.addEventListener('DOMContentLoaded', () => {
-  ['guideModal', 'annualReportModal', 'expenseEditModal', 'fixedExpensesModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
+  ['guideModal', 'annualReportModal', 'expenseEditModal', 'fixedExpensesModal', 'reorderModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });
