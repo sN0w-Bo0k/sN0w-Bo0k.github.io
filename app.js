@@ -5,6 +5,9 @@ const STORAGE_KEYS = {
   TASKS: 'kusumi_app_tasks_v3',
   EXPENSES: 'kusumi_app_expenses_v8',
   EXPENSE_CATEGORIES: 'kusumi_app_expense_cats_v8',
+  FIXED_EXPENSES: 'yuru_tool_fixed_expenses_v15',
+  FIXED_APPLIED_MONTHS: 'yuru_tool_fixed_applied_v15',
+  EXPENSE_MONTH_MEMOS: 'yuru_tool_month_memos_v15',
   SHOPPING: 'kusumi_app_shopping_v3',
   SHOPS: 'kusumi_app_shops_v4',
   INCLUDE_ANYWHERE: 'kusumi_app_include_anywhere_v4',
@@ -45,6 +48,9 @@ let state = {
   expenseFilterCategory: 'all',
   selectedExpenseMonth: getCurrentYearMonth(), // 'YYYY-MM'
   expenses: [],
+  fixedExpenses: [],
+  fixedExpenseAppliedMonths: {}, // { 'YYYY-MM': true }
+  expenseMonthMemos: {}, // { 'YYYY-MM': 'メモ' }
   // 買い物関連
   selectedShopForNew: '',
   shoppingFilter: 'all',
@@ -182,6 +188,9 @@ function initData() {
       state.selectedExpenseCategoryForNew = state.expenseCategories[0] || '';
     }
     state.expenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES) || '[]');
+    state.fixedExpenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.FIXED_EXPENSES) || '[]');
+    state.fixedExpenseAppliedMonths = JSON.parse(localStorage.getItem(STORAGE_KEYS.FIXED_APPLIED_MONTHS) || '{}');
+    state.expenseMonthMemos = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSE_MONTH_MEMOS) || '{}');
     state.shops = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPS) || '["スーパー","ドラッグストア","100均"]');
     state.shopping = JSON.parse(localStorage.getItem(STORAGE_KEYS.SHOPPING) || '[]').map(item => ({
       id: item.id,
@@ -202,6 +211,9 @@ function saveAll() {
     localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(state.tasks));
     localStorage.setItem(STORAGE_KEYS.EXPENSE_CATEGORIES, JSON.stringify(state.expenseCategories));
     localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(state.expenses));
+    localStorage.setItem(STORAGE_KEYS.FIXED_EXPENSES, JSON.stringify(state.fixedExpenses));
+    localStorage.setItem(STORAGE_KEYS.FIXED_APPLIED_MONTHS, JSON.stringify(state.fixedExpenseAppliedMonths));
+    localStorage.setItem(STORAGE_KEYS.EXPENSE_MONTH_MEMOS, JSON.stringify(state.expenseMonthMemos));
     localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(state.shops));
     localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(state.shopping));
     localStorage.setItem(STORAGE_KEYS.INCLUDE_ANYWHERE, String(state.includeAnywhere));
@@ -755,6 +767,9 @@ function renderExpenses() {
   const currentYm = getCurrentYearMonth();
   const isCurrentMonth = state.selectedExpenseMonth === currentYm;
 
+  renderMonthMemoInput();
+  renderFixedExpensesStatus();
+
   document.getElementById('expenseMonthLabel').textContent = formatYearMonthLabel(state.selectedExpenseMonth);
   const badgeEl = document.getElementById('expenseMonthBadge');
   const jumpBtn = document.getElementById('jumpToCurrentMonthBtn');
@@ -881,6 +896,176 @@ function renderExpenses() {
 }
 
 
+
+// ==========================================
+// 5-1b. 月メモ & 固定費・サブスク一括反映
+// ==========================================
+function saveCurrentMonthMemo(val) {
+  const ym = state.selectedExpenseMonth;
+  if (!val || !val.trim()) {
+    delete state.expenseMonthMemos[ym];
+  } else {
+    state.expenseMonthMemos[ym] = val;
+  }
+  saveAll();
+}
+
+function renderMonthMemoInput() {
+  const input = document.getElementById('expenseMonthMemoInput');
+  if (!input) return;
+  input.value = state.expenseMonthMemos[state.selectedExpenseMonth] || '';
+}
+
+function renderFixedExpensesStatus() {
+  const labelEl = document.getElementById('applyFixedExpensesLabel');
+  const statusEl = document.getElementById('fixedExpensesStatusText');
+  const btnEl = document.getElementById('applyFixedExpensesBtn');
+  if (!labelEl || !statusEl || !btnEl) return;
+
+  const count = state.fixedExpenses.length;
+  const ym = state.selectedExpenseMonth;
+  const alreadyApplied = !!state.fixedExpenseAppliedMonths[ym];
+
+  if (count === 0) {
+    labelEl.textContent = '固定費を登録して反映';
+    statusEl.textContent = '「管理」からサブスクや家賃などを登録できます。';
+    btnEl.onclick = () => openFixedExpensesModal();
+  } else {
+    labelEl.textContent = alreadyApplied ? '固定費を再反映' : `固定費を一括反映（${count}件）`;
+    btnEl.onclick = () => applyFixedExpensesToMonth();
+    statusEl.textContent = alreadyApplied
+      ? `${formatYearMonthLabel(ym)} は反映済みです（二重登録防止のため確認が出ます）。`
+      : `登録済み ${count} 件を ${formatYearMonthLabel(ym)} に追加できます。`;
+  }
+}
+
+function populateFixedDaySelect() {
+  const sel = document.getElementById('fixedExpenseDaySelect');
+  if (!sel) return;
+  let opts = '';
+  for (let d = 1; d <= 28; d++) {
+    opts += `<option value="${d}" ${d === 1 ? 'selected' : ''}>毎月${d}日</option>`;
+  }
+  sel.innerHTML = opts;
+}
+
+function openFixedExpensesModal() {
+  populateFixedDaySelect();
+  populateExpenseCategorySelect(
+    document.getElementById('fixedExpenseCategorySelect'),
+    state.selectedExpenseCategoryForNew || state.expenseCategories[0] || UNCATEGORIZED_EXPENSE_CAT
+  );
+  renderFixedExpensesList();
+  document.getElementById('fixedExpensesModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeFixedExpensesModal() {
+  document.getElementById('fixedExpensesModal').classList.add('hidden');
+}
+
+function addFixedExpense(e) {
+  e.preventDefault();
+  const amount = Math.round(Number(document.getElementById('fixedExpenseAmountInput').value));
+  const day = Number(document.getElementById('fixedExpenseDaySelect').value) || 1;
+  const category = document.getElementById('fixedExpenseCategorySelect').value || UNCATEGORIZED_EXPENSE_CAT;
+  const memo = document.getElementById('fixedExpenseMemoInput').value.trim();
+
+  if (!amount || amount <= 0) {
+    showToast('1円以上の金額を入力してください');
+    return;
+  }
+
+  state.fixedExpenses.push({
+    id: 'fx_' + Date.now(),
+    amount,
+    day: Math.min(28, Math.max(1, day)),
+    category,
+    memo
+  });
+
+  document.getElementById('fixedExpenseAmountInput').value = '';
+  document.getElementById('fixedExpenseMemoInput').value = '';
+  saveAll();
+  renderFixedExpensesList();
+  renderFixedExpensesStatus();
+  showToast('固定費を追加しました');
+}
+
+async function deleteFixedExpense(id) {
+  const ok = await askConfirm('この固定費を削除しますか？');
+  if (!ok) return;
+  state.fixedExpenses = state.fixedExpenses.filter(f => f.id !== id);
+  saveAll();
+  renderFixedExpensesList();
+  renderFixedExpensesStatus();
+  showToast('固定費を削除しました');
+}
+
+function renderFixedExpensesList() {
+  const listEl = document.getElementById('fixedExpensesList');
+  if (!listEl) return;
+
+  if (state.fixedExpenses.length === 0) {
+    listEl.innerHTML = `<div class="text-center py-6 text-xs text-warmGray bg-white/70 rounded-2xl border border-dashed border-borderWarm">登録済みの固定費はありません</div>`;
+    return;
+  }
+
+  listEl.innerHTML = state.fixedExpenses.map(fx => `
+    <div class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[10px] font-bold bg-lavenderLight text-lavenderDark px-2 py-0.5 rounded-full">${escapeHtml(fx.category || UNCATEGORIZED_EXPENSE_CAT)}</span>
+          <span class="text-[10.5px] text-warmGray">毎月${fx.day || 1}日</span>
+        </div>
+        <p class="text-xs font-medium text-charcoal truncate mt-0.5">${escapeHtml(fx.memo || '固定費')}</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-xs font-bold text-charcoal">${formatYen(fx.amount)}</span>
+        <button type="button" onclick="deleteFixedExpense('${fx.id}')" aria-label="削除" class="p-1.5 text-warmGray/60 hover:text-dustyPinkDark">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+  `).join('');
+  lucide.createIcons();
+}
+
+async function applyFixedExpensesToMonth() {
+  if (state.fixedExpenses.length === 0) {
+    openFixedExpensesModal();
+    return;
+  }
+
+  const ym = state.selectedExpenseMonth;
+  const alreadyApplied = !!state.fixedExpenseAppliedMonths[ym];
+
+  if (alreadyApplied) {
+    const ok = await askConfirm(
+      `${formatYearMonthLabel(ym)} にはすでに固定費を反映済みです。もう一度追加しますか？（二重登録にご注意ください）`
+    );
+    if (!ok) return;
+  }
+
+  const baseTs = Date.now();
+  state.fixedExpenses.forEach((fx, idx) => {
+    const dayStr = String(Math.min(28, Math.max(1, Number(fx.day) || 1))).padStart(2, '0');
+    state.expenses.unshift({
+      id: 'e_fx_' + baseTs + '_' + idx,
+      amount: Number(fx.amount || 0),
+      date: `${ym}-${dayStr}`,
+      category: fx.category || UNCATEGORIZED_EXPENSE_CAT,
+      memo: fx.memo ? `【固定費】${fx.memo}` : '【固定費】',
+      createdAt: baseTs + idx
+    });
+  });
+
+  state.fixedExpenseAppliedMonths[ym] = true;
+  saveAll();
+  renderExpenses();
+  showToast(`${formatYearMonthLabel(ym)} に固定費 ${state.fixedExpenses.length} 件を反映しました`);
+}
+
 // ==========================================
 // 5-2. 年ごとの支出管理（PDFレポート・CSV・一括削除）
 // ==========================================
@@ -889,6 +1074,12 @@ function getAvailableExpenseYears() {
   state.expenses.forEach(item => {
     const y = (item.date || '').slice(0, 4);
     if (/^\d{4}$/.test(y)) yearsSet.add(y);
+  });
+  Object.keys(state.expenseMonthMemos || {}).forEach(ym => {
+    if (state.expenseMonthMemos[ym] && state.expenseMonthMemos[ym].trim()) {
+      const y = ym.slice(0, 4);
+      if (/^\d{4}$/.test(y)) yearsSet.add(y);
+    }
   });
   return Array.from(yearsSet).sort((a, b) => b.localeCompare(a));
 }
@@ -962,28 +1153,61 @@ function downloadAnnualExpensesCsv() {
   }
 
   const items = getExpensesForYear(yearStr);
-  if (items.length === 0) {
+  const monthsWithMemo = Object.keys(state.expenseMonthMemos || {})
+    .filter(ym => ym.startsWith(yearStr + '-') && (state.expenseMonthMemos[ym] || '').trim());
+
+  if (items.length === 0 && monthsWithMemo.length === 0) {
     showToast(`${yearStr}年の記録はありません`);
     return;
   }
 
   const total = items.reduce((sum, i) => sum + Number(i.amount || 0), 0);
-  const rows = [
-    ['日付', 'カテゴリー', '金額', 'メモ']
-  ];
+  const byCat = {};
+  const byMonth = {};
   items.forEach(item => {
+    const c = item.category || UNCATEGORIZED_EXPENSE_CAT;
+    byCat[c] = (byCat[c] || 0) + Number(item.amount || 0);
+    const ym = (item.date || '').slice(0, 7);
+    if (ym) byMonth[ym] = (byMonth[ym] || 0) + Number(item.amount || 0);
+  });
+
+  const rows = [
+    [`${yearStr}年 年間支出レポート`, '', '', ''],
+    ['年間合計', total, `${items.length}件`, ''],
+    [],
+    ['【年間のカテゴリー別内訳】', '合計金額', '', ''],
+    ...Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([cat, sum]) => [cat, sum, '', '']),
+    [],
+    ['【月別合計・月メモ】', '合計金額', '月メモ', ''],
+  ];
+
+  const allMonths = Array.from(new Set([...Object.keys(byMonth), ...monthsWithMemo])).sort();
+  allMonths.forEach(ym => {
     rows.push([
-      item.date || '',
-      item.category || UNCATEGORIZED_EXPENSE_CAT,
-      item.amount || 0,
-      item.memo || ''
+      ym,
+      byMonth[ym] || 0,
+      (state.expenseMonthMemos[ym] || '').trim(),
+      ''
     ]);
   });
+
   rows.push([]);
-  rows.push(['年間合計', '', total, `${items.length}件`]);
+  rows.push(['【月毎の明細一覧】', 'カテゴリー', '金額', 'メモ']);
+  allMonths.forEach(ym => {
+    const mMemo = (state.expenseMonthMemos[ym] || '').trim();
+    rows.push([`${ym}（月メモ）`, '', '', mMemo]);
+    const mItems = items.filter(i => (i.date || '').startsWith(ym + '-'));
+    mItems.forEach(item => {
+      rows.push([
+        item.date || '',
+        item.category || UNCATEGORIZED_EXPENSE_CAT,
+        item.amount || 0,
+        item.memo || ''
+      ]);
+    });
+  });
 
   const csvBody = rows.map(r => r.map(csvEscape).join(',')).join('\r\n');
-  // Excel文字化け防止のUTF-8 BOMを付与
   const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
   const blob = new Blob([bom, csvBody], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -1071,28 +1295,72 @@ function openAnnualReportModal() {
       </div>
     </div>
 
-    <div class="space-y-2">
-      <h3 class="text-xs font-bold text-charcoal">明細一覧（日付順）</h3>
-      <table class="w-full text-[11px] border-collapse">
-        <thead>
-          <tr class="border-b border-borderWarm text-warmGray text-left">
-            <th class="py-1.5 pr-2 font-bold whitespace-nowrap">日付</th>
-            <th class="py-1.5 pr-2 font-bold whitespace-nowrap">カテゴリー</th>
-            <th class="py-1.5 pr-2 font-bold">メモ</th>
-            <th class="py-1.5 text-right font-bold whitespace-nowrap">金額</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${items.map(item => `
-            <tr class="border-b border-borderWarm/50">
-              <td class="py-1.5 pr-2 whitespace-nowrap text-charcoal">${escapeHtml(item.date || '')}</td>
-              <td class="py-1.5 pr-2 whitespace-nowrap text-charcoal">${escapeHtml(item.category || UNCATEGORIZED_EXPENSE_CAT)}</td>
-              <td class="py-1.5 pr-2 text-charcoal/90 break-words">${escapeHtml(item.memo || '')}</td>
-              <td class="py-1.5 text-right font-bold whitespace-nowrap text-charcoal">${formatYen(item.amount)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+    <div class="space-y-4">
+      <h3 class="text-xs font-bold text-charcoal">月毎の内訳・メモ・明細一覧</h3>
+      ${(() => {
+        const memoMonths = Object.keys(state.expenseMonthMemos || {})
+          .filter(ym => ym.startsWith(yearStr + '-') && (state.expenseMonthMemos[ym] || '').trim());
+        const monthKeys = Array.from(new Set([...sortedMonths.map(([m]) => `${yearStr}-${m}`), ...memoMonths])).sort();
+        return monthKeys.map(ym => {
+          const mItems = items.filter(i => (i.date || '').startsWith(ym + '-'));
+          const mTotal = mItems.reduce((s, i) => s + Number(i.amount || 0), 0);
+          const mMemo = (state.expenseMonthMemos[ym] || '').trim();
+          const mCats = {};
+          mItems.forEach(i => {
+            const c = i.category || UNCATEGORIZED_EXPENSE_CAT;
+            mCats[c] = (mCats[c] || 0) + Number(i.amount || 0);
+          });
+          const mCatEntries = Object.entries(mCats).sort((a, b) => b[1] - a[1]);
+
+          return `
+            <div class="report-section border border-borderWarm rounded-2xl p-3.5 space-y-2.5 bg-ecru/40">
+              <div class="flex items-center justify-between border-b border-borderWarm/70 pb-1.5">
+                <h4 class="text-xs font-bold text-lavenderDark">${formatYearMonthLabel(ym)}</h4>
+                <span class="text-xs font-bold text-charcoal">${formatYen(mTotal)}（${mItems.length}件）</span>
+              </div>
+
+              ${mMemo ? `
+                <div class="bg-white rounded-xl px-3 py-2 border border-borderWarm/60 text-[11px] text-charcoal whitespace-pre-line">
+                  <span class="font-bold text-warmGray mr-1">月メモ:</span>${escapeHtml(mMemo)}
+                </div>
+              ` : ''}
+
+              ${mCatEntries.length > 0 ? `
+                <div class="flex flex-wrap gap-1.5">
+                  ${mCatEntries.map(([c, s]) => `
+                    <span class="text-[10.5px] bg-white border border-borderWarm/70 rounded-full px-2.5 py-0.5 text-charcoal">
+                      ${escapeHtml(c)}: <strong>${formatYen(s)}</strong>
+                    </span>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${mItems.length > 0 ? `
+                <table class="w-full text-[11px] border-collapse bg-white rounded-xl overflow-hidden">
+                  <thead>
+                    <tr class="border-b border-borderWarm text-warmGray text-left">
+                      <th class="py-1.5 px-2 font-bold whitespace-nowrap">日付</th>
+                      <th class="py-1.5 px-2 font-bold whitespace-nowrap">カテゴリー</th>
+                      <th class="py-1.5 px-2 font-bold">メモ</th>
+                      <th class="py-1.5 px-2 text-right font-bold whitespace-nowrap">金額</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${mItems.map(item => `
+                      <tr class="border-b border-borderWarm/50">
+                        <td class="py-1.5 px-2 whitespace-nowrap text-charcoal">${escapeHtml(item.date || '')}</td>
+                        <td class="py-1.5 px-2 whitespace-nowrap text-charcoal">${escapeHtml(item.category || UNCATEGORIZED_EXPENSE_CAT)}</td>
+                        <td class="py-1.5 px-2 text-charcoal/90 break-words">${escapeHtml(item.memo || '')}</td>
+                        <td class="py-1.5 px-2 text-right font-bold whitespace-nowrap text-charcoal">${formatYen(item.amount)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              ` : `<p class="text-[11px] text-warmGray">この月の支出明細はありません</p>`}
+            </div>
+          `;
+        }).join('');
+      })()}
     </div>
   `;
 
@@ -1854,6 +2122,9 @@ function exportBackupJson() {
     exportedAt: new Date().toISOString(),
     tasks: state.tasks,
     expenses: state.expenses,
+    fixedExpenses: state.fixedExpenses,
+    fixedExpenseAppliedMonths: state.fixedExpenseAppliedMonths,
+    expenseMonthMemos: state.expenseMonthMemos,
     expenseCategories: state.expenseCategories,
     shops: state.shops,
     shopping: state.shopping,
@@ -1883,6 +2154,9 @@ function importBackupJson(event) {
       if (Array.isArray(data.tasks) && Array.isArray(data.shopping)) {
         state.tasks = data.tasks;
         state.expenses = Array.isArray(data.expenses) ? data.expenses : [];
+        state.fixedExpenses = Array.isArray(data.fixedExpenses) ? data.fixedExpenses : [];
+        state.fixedExpenseAppliedMonths = (data.fixedExpenseAppliedMonths && typeof data.fixedExpenseAppliedMonths === 'object') ? data.fixedExpenseAppliedMonths : {};
+        state.expenseMonthMemos = (data.expenseMonthMemos && typeof data.expenseMonthMemos === 'object') ? data.expenseMonthMemos : {};
         state.expenseCategories = Array.isArray(data.expenseCategories) && data.expenseCategories.length > 0
           ? data.expenseCategories
           : ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他', UNCATEGORIZED_EXPENSE_CAT];
@@ -1934,7 +2208,7 @@ window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
 
 window.addEventListener('DOMContentLoaded', () => {
-  ['guideModal', 'annualReportModal', 'expenseEditModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
+  ['guideModal', 'annualReportModal', 'expenseEditModal', 'fixedExpensesModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });

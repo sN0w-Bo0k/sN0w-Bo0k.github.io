@@ -194,6 +194,30 @@
 
           <!-- カテゴリー別内訳 -->
           <div id="expenseCategoryBreakdown" class="space-y-2 pt-0.5"></div>
+
+          <!-- 固定費・サブスク一括反映 & 管理 -->
+          <div class="pt-2.5 border-t border-borderWarm/70 flex items-center justify-between gap-2">
+            <button type="button" onclick="applyFixedExpensesToMonth()" id="applyFixedExpensesBtn" class="flex-1 bg-lavenderLight hover:bg-lavender/30 text-lavenderDark font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <i data-lucide="repeat" class="w-3.5 h-3.5 shrink-0"></i>
+              <span id="applyFixedExpensesLabel">固定費を一括反映</span>
+            </button>
+            <button type="button" onclick="openFixedExpensesModal()" class="shrink-0 bg-ecru hover:bg-borderWarm/60 text-charcoal font-bold py-2 px-3 rounded-xl text-xs border border-borderWarm flex items-center gap-1 active:scale-95 transition">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> 管理
+            </button>
+          </div>
+          <p id="fixedExpensesStatusText" class="text-[10.5px] text-warmGray px-0.5"></p>
+        </div>
+
+        <!-- 月メモ（支出の合計には含めない） -->
+        <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label for="expenseMonthMemoInput" class="text-xs font-bold text-charcoal flex items-center gap-1.5">
+              <i data-lucide="sticky-note" class="w-3.5 h-3.5 text-lavenderDark"></i>
+              <span>この月のメモ</span>
+            </label>
+            <span class="text-[10px] text-warmGray">※合計には加算されません</span>
+          </div>
+          <textarea id="expenseMonthMemoInput" rows="2" oninput="saveCurrentMonthMemo(this.value)" placeholder="ポイント購入の控えや引き落とし予定など、自由にメモできます" class="w-full text-xs bg-ecru/70 rounded-xl px-3 py-2 text-charcoal placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/50 resize-none leading-relaxed"></textarea>
         </div>
 
         <!-- カテゴリー絞り込み＆削除バー -->
@@ -616,6 +640,45 @@
       </div>
     </div>
 
+
+
+    <!-- モーダル9: 固定費・サブスク管理モーダル -->
+    <div id="fixedExpensesModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[90dvh] flex flex-col">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm shrink-0">
+          <h2 class="text-base font-bold text-charcoal flex items-center gap-1.5">
+            <i data-lucide="repeat" class="w-4 h-4 text-lavenderDark"></i>
+            <span>固定費・サブスク管理</span>
+          </h2>
+          <button type="button" onclick="closeFixedExpensesModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto pt-3.5 space-y-4">
+          <form onsubmit="addFixedExpense(event)" class="bg-white rounded-2xl p-3.5 border border-borderWarm/80 space-y-2.5">
+            <p class="text-xs font-bold text-charcoal">新しい固定費を追加</p>
+            <div class="flex items-center gap-2">
+              <div class="relative flex-1 min-w-0">
+                <span class="text-xs font-bold text-lavenderDark absolute left-3 top-1/2 -translate-y-1/2">¥</span>
+                <input type="number" id="fixedExpenseAmountInput" inputmode="numeric" min="1" step="1" placeholder="金額" required class="w-full text-sm font-bold bg-ecru/80 rounded-xl pl-7 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
+              </div>
+              <select id="fixedExpenseDaySelect" aria-label="毎月の反映日" class="shrink-0 text-xs font-medium bg-ecru/80 text-charcoal rounded-xl px-2.5 py-2.5 border border-borderWarm/60 focus:outline-none">
+              </select>
+            </div>
+            <select id="fixedExpenseCategorySelect" class="w-full text-xs bg-ecru/80 text-charcoal rounded-xl px-3 py-2 border border-borderWarm/60 focus:outline-none"></select>
+            <div class="flex items-center gap-2">
+              <input type="text" id="fixedExpenseMemoInput" maxlength="120" placeholder="項目名・メモ（例：動画サブスク、ジム代）" class="flex-1 min-w-0 text-xs bg-ecru/80 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
+              <button type="submit" class="shrink-0 bg-lavenderDark text-white rounded-xl px-3.5 py-2 text-xs font-bold active:scale-95 transition">
+                追加
+              </button>
+            </div>
+          </form>
+
+          <div id="fixedExpensesList" class="space-y-2 pb-2"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- モーダル8: 年間支出レポート表示（PDF保存・印刷用） -->
     <div id="annualReportModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
