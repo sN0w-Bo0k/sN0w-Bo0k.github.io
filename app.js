@@ -2393,9 +2393,9 @@ function moveReorderItem(index, delta) {
     renderClips();
   } else if (reorderTargetType === 'cardPresets') {
     const arr = state.cardPresets;
-    if (fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length) return;
-    const [item] = arr.splice(fromIdx, 1);
-    arr.splice(toIdx, 0, item);
+    if (targetIdx < 0 || targetIdx >= arr.length) return;
+    const [item] = arr.splice(index, 1);
+    arr.splice(targetIdx, 0, item);
     saveAll();
     renderCards();
     renderCardPresetsManageList();
@@ -2429,6 +2429,14 @@ function applyReorderMove(fromIdx, toIdx) {
     saveAll();
     renderClipFolders();
     renderClips();
+  } else if (reorderTargetType === 'cardPresets') {
+    const arr = state.cardPresets;
+    if (fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length) return;
+    const [item] = arr.splice(fromIdx, 1);
+    arr.splice(toIdx, 0, item);
+    saveAll();
+    renderCards();
+    renderCardPresetsManageList();
   }
   renderReorderList();
   lucide.createIcons();
