@@ -136,9 +136,8 @@ input[type="date"]::-webkit-date-and-time-value {
 
 /* 並び替えドラッグ中の見た目＆挿入位置インジケーター */
 .reorder-dragging {
-  transform: scale(1.02);
-  box-shadow: 0 8px 20px rgba(138, 126, 158, 0.22);
-  opacity: 0.9;
+  box-shadow: 0 6px 16px rgba(138, 126, 158, 0.24);
+  opacity: 0.95;
   border-color: #B4A7C7 !important;
   background-color: #F4F0F9 !important;
   position: relative;
