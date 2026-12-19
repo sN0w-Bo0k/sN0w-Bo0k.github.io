@@ -330,19 +330,23 @@ function switchTab(tabName) {
   ['tasks', 'expenses', 'shopping', 'cards', 'clips'].forEach(t => {
     const view = document.getElementById(`view-${t}`);
     const btn = document.getElementById(`tab-${t}`);
-    const label = btn.querySelector('span:last-child');
+    const label = btn ? btn.querySelector('span:last-child') : null;
 
     if (t === tabName) {
-      view.classList.remove('hidden');
-      btn.classList.remove('text-warmGray');
-      btn.classList.add(tabColors[t]);
+      if (view) view.classList.remove('hidden');
+      if (btn) {
+        btn.classList.remove('text-warmGray');
+        btn.classList.add(tabColors[t]);
+      }
       if (label) {
         label.classList.remove('font-medium');
         label.classList.add('font-bold');
       }
     } else {
-      view.classList.add('hidden');
-      btn.className = 'nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-warmGray transition';
+      if (view) view.classList.add('hidden');
+      if (btn) {
+        btn.className = 'nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-warmGray transition';
+      }
       if (label) {
         label.classList.remove('font-bold');
         label.classList.add('font-medium');
@@ -357,8 +361,13 @@ function switchTab(tabName) {
     cards: 'カード払い',
     clips: 'Webクリップ'
   };
-  document.getElementById('headerTitle').textContent = titles[tabName];
+  const titleEl = document.getElementById('headerTitle');
+  if (titleEl) titleEl.textContent = titles[tabName] || 'ゆるツール';
   if (tabName === 'cards') renderCards();
+  if (tabName === 'clips') {
+    if (typeof renderClipFolders === 'function') renderClipFolders();
+    if (typeof renderClips === 'function') renderClips();
+  }
 }
 
 // ==========================================
@@ -2639,7 +2648,7 @@ async function undoCardHistoryEntry(historyId) {
   const entry = state.cardHistory[idx];
 
   const actionText = entry.type === 'charge' ? `登録（+${formatYen(entry.amount)}）` : `支払い済み（-${formatYen(entry.amount)}）`;
-  const ok = await askConfirm(`「${entry.label}」の${actionText}を取り消しますか？\n※未払い金額のみ元に戻ります（確認用一覧はそのまま残ります）。`);
+  const ok = await askConfirm(`「${entry.label}」の${actionText}を取り消しますか？\n未払い金額を元に戻します（確認用一覧はそのまま残ります）。`);
   if (!ok) return;
 
   if (entry.type === 'charge') {
@@ -2860,6 +2869,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const todayStr = getTodayDateString();
   const expDateInput = document.getElementById('expenseDateInput');
   if (expDateInput) expDateInput.value = todayStr;
+  const cardDateInput = document.getElementById('cardDateInput');
+  if (cardDateInput) cardDateInput.value = todayStr;
 
   document.getElementById('headerDate').textContent = formatHeaderDate();
   initData();
