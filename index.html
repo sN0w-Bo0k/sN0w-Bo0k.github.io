@@ -79,6 +79,10 @@
           <i data-lucide="wifi-off" class="w-3 h-3"></i> オフライン
         </span>
 
+        <button type="button" onclick="openToolsMenuModal()" aria-label="その他のツール" class="w-9 h-9 rounded-full bg-white border border-borderWarm flex items-center justify-center text-warmGray hover:text-charcoal active:scale-95 transition shadow-soft">
+          <i data-lucide="layout-grid" class="w-4 h-4"></i>
+        </button>
+
         <button type="button" onclick="openGuideModal()" aria-label="設定とデータ管理" class="w-9 h-9 rounded-full bg-white border border-borderWarm flex items-center justify-center text-warmGray hover:text-charcoal active:scale-95 transition shadow-soft">
           <i data-lucide="sparkles" class="w-4 h-4 text-dustyPinkDark"></i>
         </button>
@@ -162,6 +166,11 @@
 
           <!-- メモ入力 -->
           <input type="text" id="expenseMemoInput" placeholder="メモ（例：ランチ、スーパーの食材、書籍など・任意）" maxlength="120" class="w-full text-xs bg-ecru/70 rounded-xl px-3 py-2 text-charcoal placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/50" />
+
+          <label class="flex items-center gap-2 text-xs text-charcoal cursor-pointer select-none pt-0.5">
+            <input type="checkbox" id="expenseRegisterAsCard" class="w-4 h-4 rounded accent-[#8A7E9E]" />
+            <span>カード払いとして登録（未払い金額と一覧にも自動反映）</span>
+          </label>
         </form>
 
         <!-- 月切り替えカード（今月・過去月の振り返り＆合計） -->
@@ -324,7 +333,104 @@
       <!-- ==========================================
            TAB 4: Webクリップ (URL + メモ + フォルダ分け + 手動サムネイル)
       =========================================== -->
-      <section id="view-clips" class="hidden space-y-4">
+      
+      <!-- ===========================================
+           TAB 4: カード払い（未払い金額・支払い済み入力・確認用一覧・直近20件取消）
+      =========================================== -->
+      <section id="view-cards" class="hidden space-y-4">
+        <!-- 未払い金額サマリー -->
+        <div class="bg-white rounded-2xl p-5 shadow-soft border border-borderWarm/80 text-center space-y-1">
+          <p class="text-[11px] font-bold text-warmGray tracking-wider">未払い金額（口座に用意する分）</p>
+          <p id="cardUnpaidTotal" class="text-4xl font-bold text-charcoal tracking-tight">¥0</p>
+        </div>
+
+        <!-- カード払い登録フォーム -->
+        <form onsubmit="addCardCharge(event)" class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-3 w-full">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-charcoal flex items-center gap-1.5">
+              <i data-lucide="plus-circle" class="w-4 h-4 text-lavenderDark"></i>
+              <span>カード払いを登録</span>
+            </h3>
+          </div>
+
+          <div class="flex items-center gap-2 w-full">
+            <div class="relative flex-1 min-w-0">
+              <span class="text-sm font-bold text-lavenderDark absolute left-3 top-1/2 -translate-y-1/2">¥</span>
+              <input type="number" id="cardAmountInput" inputmode="numeric" min="1" step="1" placeholder="金額" required class="w-full min-w-0 text-base font-bold bg-ecru/80 rounded-xl pl-7 pr-3 py-2.5 placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
+            </div>
+            <input type="date" id="cardDateInput" required aria-label="利用日" class="shrink-0 text-xs font-medium bg-ecru/80 text-charcoal rounded-xl px-2.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
+          </div>
+
+          <!-- よく使う名目チップ -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10.5px] font-bold text-warmGray">よく使う名目（タップで入力）</span>
+              <button type="button" onclick="openCardPresetsModal()" class="text-[10.5px] font-bold text-lavenderDark hover:underline">
+                ＋ 追加・削除
+              </button>
+            </div>
+            <div id="cardPresetChips" class="flex items-center gap-1.5 flex-wrap"></div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <input type="text" id="cardTitleInput" maxlength="120" placeholder="名目（例：ネットショップ、〇〇ペイにチャージ）" required class="flex-1 min-w-0 text-xs bg-ecru/80 rounded-xl px-3 py-2.5 placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/60" />
+            <button type="submit" class="shrink-0 whitespace-nowrap bg-lavenderDark hover:opacity-90 text-white rounded-xl px-4 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1 shadow-xs">
+              <i data-lucide="plus" class="w-4 h-4"></i> 登録
+            </button>
+          </div>
+        </form>
+
+        <!-- 支払い済み金額（口座へ入金した額を差し引く） -->
+        <form onsubmit="applyCardPayment(event)" class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-2.5">
+          <h3 class="text-xs font-bold text-charcoal flex items-center gap-1.5">
+            <i data-lucide="minus-circle" class="w-4 h-4 text-sageDark"></i>
+            <span>支払い済み金額を入力（口座に入金）</span>
+          </h3>
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1 min-w-0">
+              <span class="text-sm font-bold text-sageDark absolute left-3 top-1/2 -translate-y-1/2">¥</span>
+              <input type="number" id="cardPayAmountInput" inputmode="numeric" min="1" step="1" placeholder="入金した金額" required class="w-full min-w-0 text-base font-bold bg-ecru/80 rounded-xl pl-7 pr-3 py-2.5 placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-sage/60" />
+            </div>
+            <button type="submit" class="shrink-0 whitespace-nowrap bg-sageDark hover:opacity-90 text-white rounded-xl px-4 py-2.5 text-xs font-bold active:scale-95 transition shadow-xs">
+              差し引く
+            </button>
+          </div>
+        </form>
+
+        <!-- 直近20件の操作履歴（誤登録・誤入力の取り消し） -->
+        <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-charcoal flex items-center gap-1.5">
+              <i data-lucide="history" class="w-4 h-4 text-warmGray"></i>
+              <span>操作履歴（直近20件・取消可）</span>
+            </h3>
+            <span class="text-[10px] text-warmGray">※未払い金額のみ戻ります</span>
+          </div>
+          <div id="cardHistoryList" class="space-y-1.5 max-h-[240px] overflow-y-auto"></div>
+        </div>
+
+        <!-- カード払い金額の確認用一覧（削除しても未払い金額とは非連動） -->
+        <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-2.5 mb-4">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h3 class="text-xs font-bold text-charcoal flex items-center gap-1.5">
+              <i data-lucide="list-checks" class="w-4 h-4 text-dustyBlueDark"></i>
+              <span>カード払い一覧（確認用）</span>
+            </h3>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="deleteSelectedCardItems()" id="deleteSelectedCardsBtn" class="text-[10.5px] font-bold px-2.5 py-1.5 rounded-xl bg-dustyPinkLight text-dustyPinkDark disabled:opacity-40 active:scale-95 transition" disabled>
+                選択を削除
+              </button>
+              <button type="button" onclick="deleteAllCardItems()" id="deleteAllCardsBtn" class="text-[10.5px] font-bold px-2.5 py-1.5 rounded-xl bg-ecru text-warmGray border border-borderWarm active:scale-95 transition">
+                全て削除
+              </button>
+            </div>
+          </div>
+          <p class="text-[10.5px] text-warmGray">※ここで項目を削除しても、上の「未払い金額」は変わりません。</p>
+          <div id="cardItemsList" class="space-y-2"></div>
+        </div>
+      </section>
+
+<section id="view-clips" class="hidden space-y-4">
         <div class="flex items-center gap-2 w-full">
           <div class="relative flex-1 min-w-0">
             <i data-lucide="search" class="w-4 h-4 text-warmGray absolute left-3 top-1/2 -translate-y-1/2"></i>
@@ -374,9 +480,9 @@
         <span class="text-[10.5px] font-medium mt-1">買い物</span>
       </button>
 
-      <button type="button" onclick="switchTab('clips')" id="tab-clips" class="nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-warmGray transition">
-        <i data-lucide="bookmark" class="w-5 h-5"></i>
-        <span class="text-[10.5px] font-medium mt-1">クリップ</span>
+      <button type="button" onclick="switchTab('cards')" id="tab-cards" class="nav-btn flex flex-col items-center justify-center py-1 rounded-2xl text-warmGray transition">
+        <i data-lucide="credit-card" class="w-5 h-5"></i>
+        <span class="text-[10.5px] font-medium mt-1">カード払い</span>
       </button>
     </nav>
 
@@ -660,6 +766,64 @@
 
 
 
+
+
+    <!-- モーダル11: その他のツール（ボトムシート） -->
+    <div id="toolsMenuModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm">
+          <h2 class="text-base font-bold text-charcoal flex items-center gap-1.5">
+            <i data-lucide="layout-grid" class="w-4 h-4 text-lavenderDark"></i>
+            <span>ツール一覧</span>
+          </h2>
+          <button type="button" onclick="closeToolsMenuModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 pt-4 pb-2">
+          <button type="button" onclick="openToolFromMenu('clips')" class="bg-white rounded-2xl p-4 border border-borderWarm/80 shadow-soft flex flex-col items-center gap-2 active:scale-95 transition">
+            <span class="w-11 h-11 rounded-2xl bg-dustyBlueLight text-dustyBlueDark flex items-center justify-center">
+              <i data-lucide="bookmark" class="w-5 h-5"></i>
+            </span>
+            <span class="text-xs font-bold text-charcoal">Webクリップ</span>
+          </button>
+
+          <button type="button" onclick="openToolFromMenu('cards')" class="bg-white rounded-2xl p-4 border border-borderWarm/80 shadow-soft flex flex-col items-center gap-2 active:scale-95 transition">
+            <span class="w-11 h-11 rounded-2xl bg-lavenderLight text-lavenderDark flex items-center justify-center">
+              <i data-lucide="credit-card" class="w-5 h-5"></i>
+            </span>
+            <span class="text-xs font-bold text-charcoal">カード払い</span>
+          </button>
+        </div>
+
+        <p class="text-[10.5px] text-warmGray text-center pt-2">今後ミニツールを追加した際も、ここに並びます。</p>
+      </div>
+    </div>
+
+    <!-- モーダル12: よく使う名目の管理（カード払い） -->
+    <div id="cardPresetsModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[85dvh] flex flex-col">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm shrink-0">
+          <h2 class="text-base font-bold text-charcoal flex items-center gap-1.5">
+            <i data-lucide="tag" class="w-4 h-4 text-lavenderDark"></i>
+            <span>よく使う名目を管理</span>
+          </h2>
+          <button type="button" onclick="closeCardPresetsModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <form onsubmit="addCardPreset(event)" class="flex items-center gap-2 pt-3.5 pb-3 shrink-0">
+          <input type="text" id="newCardPresetInput" maxlength="40" placeholder="例：〇〇ペイにチャージ" required class="flex-1 min-w-0 bg-white rounded-xl px-3.5 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender" />
+          <button type="submit" class="shrink-0 bg-lavenderDark text-white font-bold px-4 py-2.5 rounded-xl text-xs active:scale-95 transition">
+            追加
+          </button>
+        </form>
+
+        <div id="cardPresetsManageList" class="flex-1 overflow-y-auto space-y-2 pb-2"></div>
+      </div>
+    </div>
 
     <!-- モーダル10: 並び替えモーダル（カテゴリー・お店・フォルダ共用） -->
     <div id="reorderModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">

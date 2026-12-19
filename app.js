@@ -10,6 +10,10 @@ const STORAGE_KEYS = {
   EXPENSE_MONTH_MEMOS: 'yuru_tool_month_memos_v15',
   SHOPPING: 'kusumi_app_shopping_v3',
   SHOPPING_MEMO: 'yuru_tool_shopping_memo_v18',
+  CARD_UNPAID: 'yuru_tool_card_unpaid_v19',
+  CARD_ITEMS: 'yuru_tool_card_items_v19',
+  CARD_HISTORY: 'yuru_tool_card_history_v19',
+  CARD_PRESETS: 'yuru_tool_card_presets_v19',
   SHOPS: 'kusumi_app_shops_v4',
   INCLUDE_ANYWHERE: 'kusumi_app_include_anywhere_v4',
   CLIPS: 'kusumi_app_clips_v3',
@@ -64,6 +68,11 @@ let state = {
   shops: [],
   shopping: [],
   shoppingMemo: '',
+  cardUnpaid: 0,
+  cardItems: [],
+  cardHistory: [], // 直近20件
+  cardPresets: [],
+  selectedCardItemIds: new Set(),
   clipFolders: [],
   clips: []
 };
@@ -201,6 +210,10 @@ function initData() {
       checked: !!item.checked
     }));
     state.shoppingMemo = localStorage.getItem(STORAGE_KEYS.SHOPPING_MEMO) || '';
+    state.cardUnpaid = Math.max(0, Number(localStorage.getItem(STORAGE_KEYS.CARD_UNPAID) || 0));
+    state.cardItems = JSON.parse(localStorage.getItem(STORAGE_KEYS.CARD_ITEMS) || '[]');
+    state.cardHistory = JSON.parse(localStorage.getItem(STORAGE_KEYS.CARD_HISTORY) || '[]');
+    state.cardPresets = JSON.parse(localStorage.getItem(STORAGE_KEYS.CARD_PRESETS) || '[]');
     state.clipFolders = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIP_FOLDERS) || '[]');
     state.clips = JSON.parse(localStorage.getItem(STORAGE_KEYS.CLIPS) || '[]').map(c => ({
       ...c,
@@ -220,6 +233,10 @@ function saveAll() {
     localStorage.setItem(STORAGE_KEYS.SHOPS, JSON.stringify(state.shops));
     localStorage.setItem(STORAGE_KEYS.SHOPPING, JSON.stringify(state.shopping));
     localStorage.setItem(STORAGE_KEYS.SHOPPING_MEMO, state.shoppingMemo || '');
+    localStorage.setItem(STORAGE_KEYS.CARD_UNPAID, String(Math.max(0, Number(state.cardUnpaid || 0))));
+    localStorage.setItem(STORAGE_KEYS.CARD_ITEMS, JSON.stringify(state.cardItems || []));
+    localStorage.setItem(STORAGE_KEYS.CARD_HISTORY, JSON.stringify((state.cardHistory || []).slice(0, 20)));
+    localStorage.setItem(STORAGE_KEYS.CARD_PRESETS, JSON.stringify(state.cardPresets || []));
     localStorage.setItem(STORAGE_KEYS.INCLUDE_ANYWHERE, String(state.includeAnywhere));
     localStorage.setItem(STORAGE_KEYS.CLIP_FOLDERS, JSON.stringify(state.clipFolders));
     localStorage.setItem(STORAGE_KEYS.CLIPS, JSON.stringify(state.clips));
@@ -306,10 +323,11 @@ function switchTab(tabName) {
     tasks: 'text-dustyPinkDark',
     expenses: 'text-lavenderDark',
     shopping: 'text-sageDark',
+    cards: 'text-lavenderDark',
     clips: 'text-dustyBlueDark'
   };
 
-  ['tasks', 'expenses', 'shopping', 'clips'].forEach(t => {
+  ['tasks', 'expenses', 'shopping', 'cards', 'clips'].forEach(t => {
     const view = document.getElementById(`view-${t}`);
     const btn = document.getElementById(`tab-${t}`);
     const label = btn.querySelector('span:last-child');
@@ -336,9 +354,11 @@ function switchTab(tabName) {
     tasks: '後回しタスク',
     expenses: '支出メモ',
     shopping: '買い物リスト',
+    cards: 'カード払い',
     clips: 'Webクリップ'
   };
   document.getElementById('headerTitle').textContent = titles[tabName];
+  if (tabName === 'cards') renderCards();
 }
 
 // ==========================================
@@ -681,6 +701,13 @@ function addExpense(e) {
     memo,
     createdAt: Date.now()
   });
+
+  const asCardEl = document.getElementById('expenseRegisterAsCard');
+  if (asCardEl && asCardEl.checked) {
+    const cardTitle = memo ? `[${category}] ${memo}` : category;
+    registerCardChargeInternal(dateStr, cardTitle, amount, '支出連携');
+    asCardEl.checked = false;
+  }
 
   // 登録した日付の月に自動で切り替えて確認しやすくする
   const ym = dateStr.slice(0, 7);
@@ -1566,6 +1593,10 @@ async function deleteCurrentShop() {
   if (state.selectedShopForNew === shopName) state.selectedShopForNew = '';
   state.shoppingFilter = 'all';
         state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
+        state.cardUnpaid = Math.max(0, Number(data.cardUnpaid || 0));
+        state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
+        state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
+        state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
 
   saveAll();
   renderShopSelectPills();
@@ -2186,6 +2217,10 @@ async function clearAllDataToStart() {
   state.shops = ['スーパー', 'ドラッグストア', '100均'];
   state.shoppingFilter = 'all';
         state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
+        state.cardUnpaid = Math.max(0, Number(data.cardUnpaid || 0));
+        state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
+        state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
+        state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
   state.selectedShopForNew = '';
   state.clips = [];
   state.clipFolders = [];
@@ -2216,6 +2251,10 @@ function exportBackupJson() {
     shops: state.shops,
     shopping: state.shopping,
     shoppingMemo: state.shoppingMemo,
+    cardUnpaid: state.cardUnpaid,
+    cardItems: state.cardItems,
+    cardHistory: state.cardHistory,
+    cardPresets: state.cardPresets,
     clipFolders: state.clipFolders,
     clips: state.clips
   };
@@ -2259,6 +2298,10 @@ function importBackupJson(event) {
         }));
         state.shoppingFilter = 'all';
         state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
+        state.cardUnpaid = Math.max(0, Number(data.cardUnpaid || 0));
+        state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
+        state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
+        state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
         state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
@@ -2485,6 +2528,314 @@ function renderReorderList() {
   bindReorderDragHandles();
 }
 
+
+// ==========================================
+// 8-3. ツール一覧 & カード払い機能
+// ==========================================
+function openToolsMenuModal() {
+  document.getElementById('toolsMenuModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeToolsMenuModal() {
+  document.getElementById('toolsMenuModal').classList.add('hidden');
+}
+
+function openToolFromMenu(tabName) {
+  closeToolsMenuModal();
+  switchTab(tabName);
+}
+
+function pushCardHistory(entry) {
+  state.cardHistory = [entry, ...(state.cardHistory || [])].slice(0, 20);
+}
+
+function registerCardChargeInternal(date, title, amount, sourceLabel) {
+  const numAmount = Math.round(Number(amount || 0));
+  if (!numAmount || numAmount <= 0) return;
+
+  state.cardUnpaid = Math.max(0, Number(state.cardUnpaid || 0)) + numAmount;
+  const item = {
+    id: 'ci_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    date: date || getTodayDateString(),
+    title: title || 'カード払い',
+    amount: numAmount,
+    createdAt: Date.now()
+  };
+  state.cardItems.unshift(item);
+
+  pushCardHistory({
+    id: 'ch_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    type: 'charge',
+    amount: numAmount,
+    label: sourceLabel ? `${sourceLabel}: ${item.title}` : item.title,
+    date: item.date,
+    createdAt: Date.now()
+  });
+}
+
+function addCardCharge(e) {
+  e.preventDefault();
+  const amount = Math.round(Number(document.getElementById('cardAmountInput').value));
+  const date = document.getElementById('cardDateInput').value || getTodayDateString();
+  const title = document.getElementById('cardTitleInput').value.trim();
+
+  if (!amount || amount <= 0) {
+    showToast('1円以上の金額を入力してください');
+    return;
+  }
+  if (!title) {
+    showToast('名目を入力してください');
+    return;
+  }
+
+  registerCardChargeInternal(date, title, amount, '');
+  document.getElementById('cardAmountInput').value = '';
+  document.getElementById('cardTitleInput').value = '';
+  saveAll();
+  renderCards();
+  showToast(`未払い金額に ${formatYen(amount)} を追加しました`);
+}
+
+async function applyCardPayment(e) {
+  e.preventDefault();
+  const payInput = document.getElementById('cardPayAmountInput');
+  const rawAmount = Math.round(Number(payInput.value));
+  if (!rawAmount || rawAmount <= 0) {
+    showToast('1円以上の金額を入力してください');
+    return;
+  }
+
+  const currentUnpaid = Math.max(0, Number(state.cardUnpaid || 0));
+  let deductAmount = rawAmount;
+
+  if (rawAmount > currentUnpaid) {
+    const ok = await askConfirm(
+      `入力金額（${formatYen(rawAmount)}）が未払い金額（${formatYen(currentUnpaid)}）を超えています。\n未払い金額を 0円 にまとめますか？（「キャンセル」を選ぶと入力を取り消します）`
+    );
+    if (!ok) return;
+    deductAmount = currentUnpaid;
+  }
+
+  state.cardUnpaid = Math.max(0, currentUnpaid - deductAmount);
+  pushCardHistory({
+    id: 'ch_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    type: 'payment',
+    amount: deductAmount,
+    label: '支払い済み入力',
+    date: getTodayDateString(),
+    createdAt: Date.now()
+  });
+
+  payInput.value = '';
+  saveAll();
+  renderCards();
+  showToast(`${formatYen(deductAmount)} を差し引きました`);
+}
+
+async function undoCardHistoryEntry(historyId) {
+  const idx = (state.cardHistory || []).findIndex(h => h.id === historyId);
+  if (idx === -1) return;
+  const entry = state.cardHistory[idx];
+
+  const actionText = entry.type === 'charge' ? `登録（+${formatYen(entry.amount)}）` : `支払い済み（-${formatYen(entry.amount)}）`;
+  const ok = await askConfirm(`「${entry.label}」の${actionText}を取り消しますか？\n※未払い金額のみ元に戻ります（確認用一覧はそのまま残ります）。`);
+  if (!ok) return;
+
+  if (entry.type === 'charge') {
+    state.cardUnpaid = Math.max(0, Number(state.cardUnpaid || 0) - Number(entry.amount || 0));
+  } else {
+    state.cardUnpaid = Math.max(0, Number(state.cardUnpaid || 0) + Number(entry.amount || 0));
+  }
+
+  state.cardHistory.splice(idx, 1);
+  saveAll();
+  renderCards();
+  showToast('操作を取り消しました');
+}
+
+function toggleCardItemCheck(id, checked) {
+  if (!state.selectedCardItemIds) state.selectedCardItemIds = new Set();
+  if (checked) {
+    state.selectedCardItemIds.add(id);
+  } else {
+    state.selectedCardItemIds.delete(id);
+  }
+  updateDeleteSelectedCardsButton();
+}
+
+function updateDeleteSelectedCardsButton() {
+  const btn = document.getElementById('deleteSelectedCardsBtn');
+  if (!btn) return;
+  const count = state.selectedCardItemIds ? state.selectedCardItemIds.size : 0;
+  btn.disabled = count === 0;
+  btn.textContent = count > 0 ? `選択を削除（${count}）` : '選択を削除';
+}
+
+async function deleteSelectedCardItems() {
+  const ids = state.selectedCardItemIds ? Array.from(state.selectedCardItemIds) : [];
+  if (ids.length === 0) return;
+
+  const ok = await askConfirm(`チェックした ${ids.length} 件を一覧から削除しますか？\n※未払い金額は変わりません。`);
+  if (!ok) return;
+
+  const idSet = new Set(ids);
+  state.cardItems = state.cardItems.filter(item => !idSet.has(item.id));
+  state.selectedCardItemIds.clear();
+  saveAll();
+  renderCards();
+  showToast(`${ids.length}件を一覧から削除しました`);
+}
+
+async function deleteAllCardItems() {
+  if (state.cardItems.length === 0) {
+    showToast('一覧に項目がありません');
+    return;
+  }
+  const ok = await askConfirm(`一覧の ${state.cardItems.length} 件をすべて削除しますか？\n※未払い金額は変わりません。`);
+  if (!ok) return;
+
+  state.cardItems = [];
+  if (state.selectedCardItemIds) state.selectedCardItemIds.clear();
+  saveAll();
+  renderCards();
+  showToast('一覧をすべて削除しました');
+}
+
+function applyCardPresetToInput(name) {
+  const input = document.getElementById('cardTitleInput');
+  if (!input) return;
+  input.value = name;
+  input.focus();
+}
+
+function openCardPresetsModal() {
+  renderCardPresetsManageList();
+  document.getElementById('cardPresetsModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeCardPresetsModal() {
+  document.getElementById('cardPresetsModal').classList.add('hidden');
+}
+
+function addCardPreset(e) {
+  e.preventDefault();
+  const input = document.getElementById('newCardPresetInput');
+  const name = input.value.trim();
+  if (!name) return;
+  if (state.cardPresets.includes(name)) {
+    showToast('同じ名目がすでに登録されています');
+    return;
+  }
+  state.cardPresets.push(name);
+  input.value = '';
+  saveAll();
+  renderCardPresetsManageList();
+  renderCards();
+  showToast('よく使う名目を追加しました');
+}
+
+async function deleteCardPreset(name) {
+  const ok = await askConfirm(`「${name}」をよく使う名目から削除しますか？`);
+  if (!ok) return;
+  state.cardPresets = state.cardPresets.filter(p => p !== name);
+  saveAll();
+  renderCardPresetsManageList();
+  renderCards();
+}
+
+function renderCardPresetsManageList() {
+  const el = document.getElementById('cardPresetsManageList');
+  if (!el) return;
+  if (state.cardPresets.length === 0) {
+    el.innerHTML = `<div class="text-center py-6 text-xs text-warmGray bg-white/70 rounded-2xl border border-dashed border-borderWarm">まだ登録がありません</div>`;
+    return;
+  }
+  el.innerHTML = state.cardPresets.map(name => `
+    <div class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2">
+      <span class="text-sm font-medium text-charcoal truncate">${escapeHtml(name)}</span>
+      <button type="button" onclick="deleteCardPreset('${escapeHtml(name).replace(/'/g, "\\'")}')" aria-label="削除" class="p-1.5 text-warmGray/60 hover:text-dustyPinkDark">
+        <i data-lucide="trash-2" class="w-4 h-4"></i>
+      </button>
+    </div>
+  `).join('');
+  lucide.createIcons();
+}
+
+function renderCards() {
+  const dateInput = document.getElementById('cardDateInput');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = getTodayDateString();
+  }
+
+  const totalEl = document.getElementById('cardUnpaidTotal');
+  if (totalEl) totalEl.textContent = formatYen(Math.max(0, Number(state.cardUnpaid || 0)));
+
+  const presetEl = document.getElementById('cardPresetChips');
+  if (presetEl) {
+    if (state.cardPresets.length === 0) {
+      presetEl.innerHTML = `<span class="text-[11px] text-warmGray/70">「＋ 追加・削除」から登録できます</span>`;
+    } else {
+      presetEl.innerHTML = state.cardPresets.map(name => `
+        <button type="button" onclick="applyCardPresetToInput('${escapeHtml(name).replace(/'/g, "\\'")}')"
+          class="text-xs px-2.5 py-1 rounded-full bg-lavenderLight/80 text-lavenderDark font-medium border border-lavender/40 active:scale-95 transition">
+          ${escapeHtml(name)}
+        </button>
+      `).join('');
+    }
+  }
+
+  const histEl = document.getElementById('cardHistoryList');
+  if (histEl) {
+    if (!state.cardHistory || state.cardHistory.length === 0) {
+      histEl.innerHTML = `<p class="text-[11px] text-warmGray text-center py-3">操作履歴はまだありません</p>`;
+    } else {
+      histEl.innerHTML = state.cardHistory.map(h => {
+        const isCharge = h.type === 'charge';
+        return `
+          <div class="flex items-center justify-between gap-2 bg-ecru/60 rounded-xl px-3 py-2 text-xs">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="font-bold ${isCharge ? 'text-lavenderDark' : 'text-sageDark'}">${isCharge ? '+' : '-'}${formatYen(h.amount)}</span>
+                <span class="text-[10.5px] text-warmGray">${escapeHtml(h.date || '')}</span>
+              </div>
+              <p class="text-[11px] text-charcoal truncate">${escapeHtml(h.label || '')}</p>
+            </div>
+            <button type="button" onclick="undoCardHistoryEntry('${h.id}')" class="shrink-0 text-[10.5px] font-bold px-2.5 py-1 rounded-lg bg-white border border-borderWarm text-charcoal active:scale-95 transition">
+              取消
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  const listEl = document.getElementById('cardItemsList');
+  if (listEl) {
+    if (!state.cardItems || state.cardItems.length === 0) {
+      listEl.innerHTML = `<div class="text-center py-6 text-xs text-warmGray bg-ecru/50 rounded-2xl border border-dashed border-borderWarm">一覧は空です</div>`;
+    } else {
+      listEl.innerHTML = state.cardItems.map(item => {
+        const checked = state.selectedCardItemIds && state.selectedCardItemIds.has(item.id);
+        return `
+          <label class="flex items-center gap-2.5 bg-ecru/50 rounded-xl px-3 py-2.5 border border-borderWarm/70 cursor-pointer">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleCardItemCheck('${item.id}', this.checked)" class="w-4 h-4 rounded accent-[#8A7E9E] shrink-0" />
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-charcoal truncate">${escapeHtml(item.title || '')}</p>
+              <p class="text-[10.5px] text-warmGray">${escapeHtml(item.date || '')}</p>
+            </div>
+            <span class="text-xs font-bold text-charcoal shrink-0">${formatYen(item.amount)}</span>
+          </label>
+        `;
+      }).join('');
+    }
+  }
+
+  updateDeleteSelectedCardsButton();
+  lucide.createIcons();
+}
+
 // ==========================================
 // 9. オフライン検知 & Service Worker登録
 // ==========================================
@@ -2501,7 +2852,7 @@ window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
 
 window.addEventListener('DOMContentLoaded', () => {
-  ['guideModal', 'annualReportModal', 'expenseEditModal', 'fixedExpensesModal', 'reorderModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
+  ['guideModal', 'annualReportModal', 'expenseEditModal', 'fixedExpensesModal', 'reorderModal', 'toolsMenuModal', 'cardPresetsModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });
