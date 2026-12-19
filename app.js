@@ -2576,6 +2576,7 @@ function registerCardChargeInternal(date, title, amount, sourceLabel) {
   pushCardHistory({
     id: 'ch_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
     type: 'charge',
+    itemId: item.id,
     amount: numAmount,
     label: sourceLabel ? `${sourceLabel}: ${item.title}` : item.title,
     date: item.date,
@@ -2647,12 +2648,32 @@ async function undoCardHistoryEntry(historyId) {
   if (idx === -1) return;
   const entry = state.cardHistory[idx];
 
-  const actionText = entry.type === 'charge' ? `登録（+${formatYen(entry.amount)}）` : `支払い済み（-${formatYen(entry.amount)}）`;
-  const ok = await askConfirm(`「${entry.label}」の${actionText}を取り消しますか？\n未払い金額を元に戻します（確認用一覧はそのまま残ります）。`);
+  const isCharge = entry.type === 'charge';
+  const actionText = isCharge ? `登録（+${formatYen(entry.amount)}）` : `支払い済み（-${formatYen(entry.amount)}）`;
+  const detailNote = isCharge
+    ? '未払い金額を戻し、カード払い一覧からも該当項目を削除します。'
+    : '未払い金額を元に戻します。';
+  const ok = await askConfirm(`「${entry.label}」の${actionText}を取り消しますか？\n${detailNote}`);
   if (!ok) return;
 
-  if (entry.type === 'charge') {
+  if (isCharge) {
     state.cardUnpaid = Math.max(0, Number(state.cardUnpaid || 0) - Number(entry.amount || 0));
+    if (entry.itemId) {
+      state.cardItems = (state.cardItems || []).filter(item => item.id !== entry.itemId);
+      if (state.selectedCardItemIds) state.selectedCardItemIds.delete(entry.itemId);
+    } else {
+      // 旧履歴（itemIdなし）のフォールバック: 金額・日付・名目が一致する先頭1件を削除
+      const matchIdx = (state.cardItems || []).findIndex(item =>
+        Number(item.amount) === Number(entry.amount) &&
+        (item.date || '') === (entry.date || '') &&
+        (entry.label || '').endsWith(item.title || '')
+      );
+      if (matchIdx !== -1) {
+        const removed = state.cardItems[matchIdx];
+        state.cardItems.splice(matchIdx, 1);
+        if (state.selectedCardItemIds && removed) state.selectedCardItemIds.delete(removed.id);
+      }
+    }
   } else {
     state.cardUnpaid = Math.max(0, Number(state.cardUnpaid || 0) + Number(entry.amount || 0));
   }
