@@ -132,3 +132,36 @@ input[type="date"]::-webkit-date-and-time-value {
     page-break-inside: avoid;
   }
 }
+
+
+/* 並び替えドラッグ中の見た目＆挿入位置インジケーター */
+.reorder-dragging {
+  transform: scale(1.02);
+  box-shadow: 0 8px 20px rgba(138, 126, 158, 0.22);
+  opacity: 0.9;
+  border-color: #B4A7C7 !important;
+  background-color: #F4F0F9 !important;
+  position: relative;
+  z-index: 10;
+}
+
+.reorder-drop-line {
+  height: 3px;
+  background-color: #8A7E9E;
+  border-radius: 999px;
+  position: relative;
+  margin: 2px 4px;
+  pointer-events: none;
+}
+
+.reorder-drop-line::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background-color: #8A7E9E;
+}

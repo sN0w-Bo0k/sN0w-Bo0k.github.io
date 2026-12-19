@@ -2442,7 +2442,23 @@ function applyReorderMove(fromIdx, toIdx) {
   lucide.createIcons();
 }
 
-let dragState = { active: false, fromIdx: -1, pointerId: null };
+let dragState = { active: false, fromIdx: -1, insertIdx: -1, pointerId: null, dropLineEl: null };
+
+function clearDropLine() {
+  if (dragState.dropLineEl && dragState.dropLineEl.parentNode) {
+    dragState.dropLineEl.parentNode.removeChild(dragState.dropLineEl);
+  }
+  dragState.dropLineEl = null;
+}
+
+function getDropLineEl() {
+  if (!dragState.dropLineEl) {
+    const el = document.createElement('div');
+    el.className = 'reorder-drop-line';
+    dragState.dropLineEl = el;
+  }
+  return dragState.dropLineEl;
+}
 
 function bindReorderDragHandles() {
   const listEl = document.getElementById('reorderList');
@@ -2453,38 +2469,58 @@ function bindReorderDragHandles() {
     handle.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       const fromIdx = Number(handle.getAttribute('data-index'));
-      dragState = { active: true, fromIdx, pointerId: e.pointerId };
+      dragState = { active: true, fromIdx, insertIdx: fromIdx, pointerId: e.pointerId, dropLineEl: null };
       const row = handle.closest('[data-reorder-row]');
-      if (row) row.classList.add('ring-2', 'ring-lavender', 'bg-lavenderLight/40');
+      if (row) row.classList.add('reorder-dragging');
       handle.setPointerCapture(e.pointerId);
     });
 
     handle.addEventListener('pointermove', (e) => {
       if (!dragState.active || dragState.pointerId !== e.pointerId) return;
       const rows = Array.from(listEl.querySelectorAll('[data-reorder-row]'));
-      rows.forEach(r => r.classList.remove('border-t-2', 'border-t-lavenderDark'));
-      const targetRow = rows.find(r => {
-        const rect = r.getBoundingClientRect();
-        return e.clientY >= rect.top && e.clientY <= rect.bottom;
-      });
-      if (targetRow) {
-        targetRow.classList.add('border-t-2', 'border-t-lavenderDark');
+      if (rows.length === 0) return;
+
+      const lineEl = getDropLineEl();
+      let insertBeforeRow = null;
+      let insertIdx = rows.length;
+
+      for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        if (e.clientY < midY) {
+          insertBeforeRow = rows[i];
+          insertIdx = i;
+          break;
+        }
+      }
+
+      dragState.insertIdx = insertIdx;
+
+      if (insertBeforeRow) {
+        listEl.insertBefore(lineEl, insertBeforeRow);
+      } else {
+        const lastRow = rows[rows.length - 1];
+        if (lastRow.nextSibling) {
+          listEl.insertBefore(lineEl, lastRow.nextSibling);
+        } else {
+          listEl.appendChild(lineEl);
+        }
       }
     });
 
     const finishDrag = (e) => {
       if (!dragState.active || dragState.pointerId !== e.pointerId) return;
       const rows = Array.from(listEl.querySelectorAll('[data-reorder-row]'));
-      let toIdx = dragState.fromIdx;
-      rows.forEach((r, idx) => {
-        const rect = r.getBoundingClientRect();
-        if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
-          toIdx = idx;
-        }
-        r.classList.remove('ring-2', 'ring-lavender', 'bg-lavenderLight/40', 'border-t-2', 'border-t-lavenderDark');
-      });
+      rows.forEach(r => r.classList.remove('reorder-dragging'));
+      clearDropLine();
+
       const fromIdx = dragState.fromIdx;
-      dragState = { active: false, fromIdx: -1, pointerId: null };
+      let insertIdx = dragState.insertIdx;
+      dragState = { active: false, fromIdx: -1, insertIdx: -1, pointerId: null, dropLineEl: null };
+
+      if (insertIdx < 0) return;
+      // 挿入位置インデックスから最終配列インデックスへ変換
+      let toIdx = insertIdx > fromIdx ? insertIdx - 1 : insertIdx;
       if (toIdx !== fromIdx) {
         applyReorderMove(fromIdx, toIdx);
       }
