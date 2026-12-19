@@ -2344,12 +2344,14 @@ function openReorderModal(type) {
   const titleMap = {
     expenseCategories: '支出カテゴリーの並び替え',
     shops: 'お店の並び替え',
-    clipFolders: 'クリップフォルダの並び替え'
+    clipFolders: 'クリップフォルダの並び替え',
+    cardPresets: 'よく使う名目の並び替え'
   };
   const hintMap = {
     expenseCategories: '上下ボタンで順番を変えると、登録時の選択と絞り込みバーの両方に反映されます（「未分類」は末尾に固定）。',
     shops: '上下ボタンで順番を変えると、追加時の選択と絞り込みバーの両方に反映されます。',
-    clipFolders: '上下ボタンで順番を変えると、フォルダ選択と絞り込みバーの両方に反映されます。'
+    clipFolders: '上下ボタンで順番を変えると、フォルダ選択と絞り込みバーの両方に反映されます。',
+    cardPresets: 'ドラッグまたは上下ボタンで順番を変えると、カード払い画面のチップ順に反映されます。'
   };
 
   document.getElementById('reorderModalTitle').querySelector('span').textContent = titleMap[type] || '並び順を変更';
@@ -2389,6 +2391,14 @@ function moveReorderItem(index, delta) {
     saveAll();
     renderClipFolders();
     renderClips();
+  } else if (reorderTargetType === 'cardPresets') {
+    const arr = state.cardPresets;
+    if (fromIdx < 0 || fromIdx >= arr.length || toIdx < 0 || toIdx >= arr.length) return;
+    const [item] = arr.splice(fromIdx, 1);
+    arr.splice(toIdx, 0, item);
+    saveAll();
+    renderCards();
+    renderCardPresetsManageList();
   }
   renderReorderList();
   lucide.createIcons();
@@ -2491,6 +2501,8 @@ function renderReorderList() {
     items = state.shops.map(name => ({ label: name }));
   } else if (reorderTargetType === 'clipFolders') {
     items = state.clipFolders.map(f => ({ label: f.name }));
+  } else if (reorderTargetType === 'cardPresets') {
+    items = (state.cardPresets || []).map(name => ({ label: name }));
   }
 
   if (items.length === 0 && !lockedLastLabel) {
