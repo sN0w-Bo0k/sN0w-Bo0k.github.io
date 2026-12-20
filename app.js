@@ -1508,7 +1508,7 @@ function renderShopSelectPills() {
   const container = document.getElementById('shopSelectPills');
   if (!container) return;
 
-  let html = `<span class="text-[11px] text-warmGray mr-0.5 shrink-0">お店:</span>`;
+  let html = ``;
 
   const isAnywhereSelected = state.selectedShopForNew === '';
   html += `
