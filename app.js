@@ -324,10 +324,11 @@ function switchTab(tabName) {
     expenses: 'text-lavenderDark',
     shopping: 'text-sageDark',
     cards: 'text-lavenderDark',
-    clips: 'text-dustyBlueDark'
+    clips: 'text-dustyBlueDark',
+    budget: 'text-sageDark'
   };
 
-  ['tasks', 'expenses', 'shopping', 'cards', 'clips'].forEach(t => {
+  ['tasks', 'expenses', 'shopping', 'cards', 'clips', 'budget'].forEach(t => {
     const view = document.getElementById(`view-${t}`);
     const btn = document.getElementById(`tab-${t}`);
     const label = btn ? btn.querySelector('span:last-child') : null;
@@ -359,11 +360,15 @@ function switchTab(tabName) {
     expenses: '支出メモ',
     shopping: '買い物リスト',
     cards: 'カード払い',
-    clips: 'Webクリップ'
+    clips: 'Webクリップ',
+    budget: '収入・残金'
   };
   const titleEl = document.getElementById('headerTitle');
   if (titleEl) titleEl.textContent = titles[tabName] || 'ゆるツール';
   if (tabName === 'cards') renderCards();
+  if (tabName === 'budget') {
+    if (typeof renderBudget === 'function') renderBudget();
+  }
   if (tabName === 'clips') {
     if (typeof renderClipFolders === 'function') renderClipFolders();
     if (typeof renderClips === 'function') renderClips();
@@ -2304,6 +2309,7 @@ function exportBackupJson() {
     cardItems: state.cardItems,
     cardHistory: state.cardHistory,
     cardPresets: state.cardPresets,
+    budgetData: { buckets: budgetState.buckets, months: budgetState.months, extraIncomes: budgetState.extraIncomes, transfers: budgetState.transfers },
     clipFolders: state.clipFolders,
     clips: state.clips
   };
@@ -2354,6 +2360,13 @@ function importBackupJson(event) {
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
         state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
+        if (data.budgetData && typeof data.budgetData === 'object') {
+          budgetState.buckets = Array.isArray(data.budgetData.buckets) && data.budgetData.buckets.length > 0 ? data.budgetData.buckets : budgetState.buckets;
+          budgetState.months = data.budgetData.months || {};
+          budgetState.extraIncomes = Array.isArray(data.budgetData.extraIncomes) ? data.budgetData.extraIncomes : [];
+          budgetState.transfers = Array.isArray(data.budgetData.transfers) ? data.budgetData.transfers : [];
+          saveBudgetData();
+        }
         saveAll();
         renderTasks();
         renderExpenses();
@@ -3405,3 +3418,475 @@ window.addEventListener('DOMContentLoaded', () => {
     }, { passive: true });
   });
 })();
+
+
+// ==========================================
+// 収入・残金管理機能 (v35)
+// ==========================================
+const BUDGET_STORAGE_KEY = 'yuru_tool_budget_v1';
+
+function getDefaultBudgetData() {
+  return {
+    selectedMonth: getCurrentYearMonth(),
+    buckets: [
+      { id: 'b_free', name: '自由費', defaultAmount: 30000, type: 'free' },
+      { id: 'b_food', name: '食費', defaultAmount: 35000, type: 'expense' },
+      { id: 'b_daily', name: '日用品', defaultAmount: 8000, type: 'expense' },
+      { id: 'b_save', name: '貯金', defaultAmount: 20000, type: 'savings' }
+    ],
+    // { 'YYYY-MM': { income: 0, allocations: { bucketId: amount } } }
+    months: {},
+    // [{ id, date, amount, bucketId, memo }]
+    extraIncomes: [],
+    // [{ id, month, fromBucketId, toBucketId, amount, memo }]
+    transfers: []
+  };
+}
+
+let budgetState = getDefaultBudgetData();
+
+function loadBudgetData() {
+  try {
+    const raw = localStorage.getItem(BUDGET_STORAGE_KEY);
+    if (!raw) {
+      budgetState = getDefaultBudgetData();
+      return;
+    }
+    const parsed = JSON.parse(raw);
+    budgetState = {
+      selectedMonth: getCurrentYearMonth(),
+      buckets: Array.isArray(parsed.buckets) && parsed.buckets.length > 0 ? parsed.buckets : getDefaultBudgetData().buckets,
+      months: (parsed.months && typeof parsed.months === 'object') ? parsed.months : {},
+      extraIncomes: Array.isArray(parsed.extraIncomes) ? parsed.extraIncomes : [],
+      transfers: Array.isArray(parsed.transfers) ? parsed.transfers : []
+    };
+  } catch (e) {
+    budgetState = getDefaultBudgetData();
+  }
+}
+
+function saveBudgetData() {
+  try {
+    localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify({
+      buckets: budgetState.buckets,
+      months: budgetState.months,
+      extraIncomes: budgetState.extraIncomes,
+      transfers: budgetState.transfers
+    }));
+  } catch (e) {
+    showToast('保存容量がいっぱいかもしれません');
+  }
+}
+
+function ensureBudgetMonthObj(ym) {
+  if (!budgetState.months[ym]) {
+    budgetState.months[ym] = { income: 0, allocations: {} };
+  }
+  if (!budgetState.months[ym].allocations) {
+    budgetState.months[ym].allocations = {};
+  }
+  return budgetState.months[ym];
+}
+
+function changeBudgetMonth(delta) {
+  const [y, m] = (budgetState.selectedMonth || getCurrentYearMonth()).split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  budgetState.selectedMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  renderBudget();
+}
+
+function jumpToCurrentBudgetMonth() {
+  budgetState.selectedMonth = getCurrentYearMonth();
+  renderBudget();
+}
+
+function getAllBudgetMonthsUpTo(targetYm) {
+  const set = new Set();
+  Object.keys(budgetState.months).forEach(ym => { if (ym <= targetYm) set.add(ym); });
+  budgetState.extraIncomes.forEach(ei => {
+    const ym = (ei.date || '').slice(0, 7);
+    if (ym && ym <= targetYm) set.add(ym);
+  });
+  budgetState.transfers.forEach(tr => {
+    if (tr.month && tr.month <= targetYm) set.add(tr.month);
+  });
+  if (typeof state !== 'undefined' && Array.isArray(state.expenses)) {
+    state.expenses.forEach(ex => {
+      const ym = (ex.date || '').slice(0, 7);
+      if (ym && ym <= targetYm) set.add(ym);
+    });
+  }
+  set.add(targetYm);
+  return Array.from(set).sort();
+}
+
+function calcBudgetBalanceForBucket(bucket, targetYm) {
+  const months = getAllBudgetMonthsUpTo(targetYm);
+  let carry = 0;
+  let currentAlloc = 0;
+  let currentExtra = 0;
+  let currentTransferIn = 0;
+  let currentTransferOut = 0;
+  let currentSpent = 0;
+
+  months.forEach(ym => {
+    const mObj = budgetState.months[ym];
+    const alloc = (mObj && mObj.allocations && Number(mObj.allocations[bucket.id])) || 0;
+    const extra = budgetState.extraIncomes
+      .filter(ei => (ei.date || '').slice(0, 7) === ym && ei.bucketId === bucket.id)
+      .reduce((s, ei) => s + (Number(ei.amount) || 0), 0);
+    const tIn = budgetState.transfers
+      .filter(tr => tr.month === ym && tr.toBucketId === bucket.id)
+      .reduce((s, tr) => s + (Number(tr.amount) || 0), 0);
+    const tOut = budgetState.transfers
+      .filter(tr => tr.month === ym && tr.fromBucketId === bucket.id)
+      .reduce((s, tr) => s + (Number(tr.amount) || 0), 0);
+
+    let spent = 0;
+    if (bucket.type !== 'savings' && typeof state !== 'undefined' && Array.isArray(state.expenses)) {
+      spent = state.expenses
+        .filter(ex => (ex.date || '').slice(0, 7) === ym && ex.category === bucket.name)
+        .reduce((s, ex) => s + (Number(ex.amount) || 0), 0);
+    }
+
+    if (ym < targetYm) {
+      carry += (alloc + extra + tIn - tOut - spent);
+    } else {
+      currentAlloc = alloc;
+      currentExtra = extra;
+      currentTransferIn = tIn;
+      currentTransferOut = tOut;
+      currentSpent = spent;
+    }
+  });
+
+  const balance = carry + currentAlloc + currentExtra + currentTransferIn - currentTransferOut - currentSpent;
+  return { carry, currentAlloc, currentExtra, currentTransferIn, currentTransferOut, currentSpent, balance };
+}
+
+function saveBudgetIncome(e) {
+  e.preventDefault();
+  const val = Number(document.getElementById('budgetIncomeInput').value) || 0;
+  const mObj = ensureBudgetMonthObj(budgetState.selectedMonth);
+  mObj.income = val;
+  saveBudgetData();
+  renderBudget();
+  showToast('手取り収入を保存しました');
+}
+
+function applyDefaultBudgetAllocations() {
+  const mObj = ensureBudgetMonthObj(budgetState.selectedMonth);
+  budgetState.buckets.forEach(b => {
+    mObj.allocations[b.id] = Number(b.defaultAmount) || 0;
+  });
+  saveBudgetData();
+  renderBudget();
+  showToast('基本の割り振り額を反映しました');
+}
+
+function updateMonthBucketAllocation(bucketId, val) {
+  const mObj = ensureBudgetMonthObj(budgetState.selectedMonth);
+  mObj.allocations[bucketId] = Number(val) || 0;
+  saveBudgetData();
+  renderBudget();
+}
+
+function addExtraIncome(e) {
+  e.preventDefault();
+  const amountEl = document.getElementById('extraIncomeAmount');
+  const dateEl = document.getElementById('extraIncomeDate');
+  const bucketEl = document.getElementById('extraIncomeBucket');
+  const memoEl = document.getElementById('extraIncomeMemo');
+
+  const amount = Number(amountEl.value) || 0;
+  if (amount <= 0) return;
+
+  const date = dateEl.value || `${budgetState.selectedMonth}-01`;
+  budgetState.extraIncomes.push({
+    id: 'ei_' + Date.now(),
+    date,
+    amount,
+    bucketId: bucketEl.value,
+    memo: (memoEl.value || '').trim()
+  });
+  amountEl.value = '';
+  memoEl.value = '';
+  saveBudgetData();
+  renderBudget();
+  showToast(`臨時収入 ${formatYen(amount)} を追加しました`);
+}
+
+function deleteExtraIncome(id) {
+  budgetState.extraIncomes = budgetState.extraIncomes.filter(ei => ei.id !== id);
+  saveBudgetData();
+  renderBudget();
+  showToast('臨時収入を削除しました');
+}
+
+function openBudgetBucketManageModal() {
+  renderBudgetBucketManageList();
+  document.getElementById('budgetBucketManageModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeBudgetBucketManageModal() {
+  document.getElementById('budgetBucketManageModal').classList.add('hidden');
+}
+
+function addBudgetBucket(e) {
+  e.preventDefault();
+  const nameEl = document.getElementById('newBudgetBucketName');
+  const defEl = document.getElementById('newBudgetBucketDefault');
+  const typeEl = document.getElementById('newBudgetBucketType');
+  const name = (nameEl.value || '').trim();
+  if (!name) return;
+
+  budgetState.buckets.push({
+    id: 'b_' + Date.now(),
+    name,
+    defaultAmount: Number(defEl.value) || 0,
+    type: typeEl.value || 'expense'
+  });
+  nameEl.value = '';
+  defEl.value = '';
+  saveBudgetData();
+  renderBudgetBucketManageList();
+  renderBudget();
+  showToast(`枠「${name}」を追加しました`);
+}
+
+function updateBucketDefault(id, val) {
+  const b = budgetState.buckets.find(x => x.id === id);
+  if (!b) return;
+  b.defaultAmount = Number(val) || 0;
+  saveBudgetData();
+}
+
+function deleteBudgetBucket(id) {
+  if (budgetState.buckets.length <= 1) {
+    showToast('最低1つの枠が必要です');
+    return;
+  }
+  budgetState.buckets = budgetState.buckets.filter(x => x.id !== id);
+  saveBudgetData();
+  renderBudgetBucketManageList();
+  renderBudget();
+  showToast('枠を削除しました');
+}
+
+function renderBudgetBucketManageList() {
+  const listEl = document.getElementById('budgetBucketManageList');
+  if (!listEl) return;
+  const typeLabel = { free: '自由費', expense: '支出連携', savings: '貯金' };
+  listEl.innerHTML = budgetState.buckets.map(b => `
+    <div class="bg-white rounded-xl p-3 border border-borderWarm/80 flex items-center justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <p class="text-xs font-bold text-charcoal truncate">${escapeHtml(b.name)} <span class="text-[10px] font-medium text-warmGray ml-1">${typeLabel[b.type] || '支出連携'}</span></p>
+        <div class="flex items-center gap-1 mt-1">
+          <span class="text-[10px] text-warmGray">基本額 ¥</span>
+          <input type="number" inputmode="numeric" value="${Number(b.defaultAmount) || 0}" onchange="updateBucketDefault('${b.id}', this.value)" class="w-24 bg-ecru rounded-lg px-2 py-1 text-xs font-bold text-charcoal focus:outline-none" />
+        </div>
+      </div>
+      <button type="button" onclick="deleteBudgetBucket('${b.id}')" class="w-8 h-8 rounded-lg bg-dustyPinkLight/70 text-dustyPinkDark flex items-center justify-center shrink-0">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+  `).join('');
+  lucide.createIcons();
+}
+
+function openBudgetTransferModal() {
+  const fromEl = document.getElementById('transferFromBucket');
+  const toEl = document.getElementById('transferToBucket');
+  const opts = budgetState.buckets.map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join('');
+  fromEl.innerHTML = opts;
+  toEl.innerHTML = opts;
+  if (budgetState.buckets.length > 1) toEl.selectedIndex = 1;
+  document.getElementById('transferAmountInput').value = '';
+  document.getElementById('transferMemoInput').value = '';
+  document.getElementById('budgetTransferModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeBudgetTransferModal() {
+  document.getElementById('budgetTransferModal').classList.add('hidden');
+}
+
+function addBudgetTransfer(e) {
+  e.preventDefault();
+  const fromId = document.getElementById('transferFromBucket').value;
+  const toId = document.getElementById('transferToBucket').value;
+  const amount = Number(document.getElementById('transferAmountInput').value) || 0;
+  const memo = (document.getElementById('transferMemoInput').value || '').trim();
+  if (fromId === toId) {
+    showToast('移動元と移動先は別の枠を選んでください');
+    return;
+  }
+  if (amount <= 0) return;
+
+  budgetState.transfers.push({
+    id: 'tr_' + Date.now(),
+    month: budgetState.selectedMonth,
+    fromBucketId: fromId,
+    toBucketId: toId,
+    amount,
+    memo
+  });
+  saveBudgetData();
+  closeBudgetTransferModal();
+  renderBudget();
+  showToast(`${formatYen(amount)} を振り直しました`);
+}
+
+function deleteBudgetTransfer(id) {
+  budgetState.transfers = budgetState.transfers.filter(t => t.id !== id);
+  saveBudgetData();
+  renderBudget();
+  showToast('振り直しを取り消しました');
+}
+
+function renderBudget() {
+  const ym = budgetState.selectedMonth || getCurrentYearMonth();
+  const labelEl = document.getElementById('budgetMonthLabel');
+  if (labelEl) labelEl.textContent = formatYearMonthLabel(ym);
+
+  const mObj = ensureBudgetMonthObj(ym);
+  const incomeInput = document.getElementById('budgetIncomeInput');
+  if (incomeInput) incomeInput.value = mObj.income || '';
+
+  const extraForMonth = budgetState.extraIncomes.filter(ei => (ei.date || '').slice(0, 7) === ym);
+  const extraSum = extraForMonth.reduce((s, ei) => s + (Number(ei.amount) || 0), 0);
+  const totalIncome = (Number(mObj.income) || 0) + extraSum;
+  const totalAllocated = budgetState.buckets.reduce((s, b) => s + (Number(mObj.allocations[b.id]) || 0), 0) + extraSum;
+  const unallocated = totalIncome - totalAllocated;
+
+  const tiEl = document.getElementById('budgetTotalIncomeLabel');
+  const taEl = document.getElementById('budgetTotalAllocatedLabel');
+  const uaEl = document.getElementById('budgetUnallocatedLabel');
+  if (tiEl) tiEl.textContent = formatYen(totalIncome);
+  if (taEl) taEl.textContent = formatYen(totalAllocated);
+  if (uaEl) {
+    uaEl.textContent = formatYen(unallocated);
+    uaEl.className = `text-xs font-bold mt-0.5 ${unallocated < 0 ? 'text-dustyPinkDark' : 'text-sageDark'}`;
+  }
+
+  // 臨時収入フォーム初期化
+  const eiDate = document.getElementById('extraIncomeDate');
+  if (eiDate && !eiDate.value) eiDate.value = `${ym}-01`;
+  const eiBucket = document.getElementById('extraIncomeBucket');
+  if (eiBucket) {
+    eiBucket.innerHTML = budgetState.buckets.map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join('');
+  }
+
+  // 自由費特別カード & 通常枠一覧
+  const freeWrap = document.getElementById('budgetFreeCardWrap');
+  const listEl = document.getElementById('budgetBucketsList');
+  const freeBuckets = budgetState.buckets.filter(b => b.type === 'free');
+  const otherBuckets = budgetState.buckets.filter(b => b.type !== 'free');
+
+  if (freeWrap) {
+    freeWrap.innerHTML = freeBuckets.map(b => {
+      const c = calcBudgetBalanceForBucket(b, ym);
+      const isMinus = c.balance < 0;
+      return `
+        <div class="rounded-2xl p-4 shadow-soft border ${isMinus ? 'bg-dustyPinkLight/50 border-dustyPink/50' : 'bg-lavenderLight/70 border-lavender/40'}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold ${isMinus ? 'text-dustyPinkDark' : 'text-lavenderDark'} flex items-center gap-1">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> ${escapeHtml(b.name)}（あと使える額）
+            </span>
+            <span class="text-[10px] font-medium text-warmGray">繰越 ${c.carry >= 0 ? '+' : ''}${formatYen(c.carry)}</span>
+          </div>
+          <p class="text-2xl font-bold ${isMinus ? 'text-dustyPinkDark' : 'text-charcoal'} mt-1 tracking-tight">${formatYen(c.balance)}</p>
+          <div class="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-white/70 text-[10.5px] text-warmGray">
+            <div class="flex items-center gap-1">
+              <span>今月割当 ¥</span>
+              <input type="number" inputmode="numeric" value="${c.currentAlloc}" onchange="updateMonthBucketAllocation('${b.id}', this.value)" class="w-20 bg-white/80 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-charcoal focus:outline-none" />
+            </div>
+            <span>支出 -${formatYen(c.currentSpent)}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  if (listEl) {
+    listEl.innerHTML = otherBuckets.map(b => {
+      const c = calcBudgetBalanceForBucket(b, ym);
+      const isMinus = c.balance < 0;
+      const isSavings = b.type === 'savings';
+      return `
+        <div class="bg-white rounded-2xl p-3.5 shadow-soft border border-borderWarm/80 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-xs font-bold text-charcoal truncate">${escapeHtml(b.name)}</span>
+              ${isSavings ? '<span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-sageLight text-sageDark">貯金</span>' : ''}
+            </div>
+            <p class="text-sm font-bold ${isMinus ? 'text-dustyPinkDark' : 'text-charcoal'} shrink-0">${formatYen(c.balance)}</p>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-[10.5px] text-warmGray">
+            <div class="flex items-center gap-1">
+              <span>今月割当 ¥</span>
+              <input type="number" inputmode="numeric" value="${c.currentAlloc}" onchange="updateMonthBucketAllocation('${b.id}', this.value)" class="w-20 bg-ecru rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-charcoal focus:outline-none" />
+            </div>
+            <span>繰越 ${c.carry >= 0 ? '+' : ''}${formatYen(c.carry)}${isSavings ? '' : ` ／ 支出 -${formatYen(c.currentSpent)}`}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // 臨時収入一覧
+  const eiList = document.getElementById('extraIncomeList');
+  if (eiList) {
+    if (extraForMonth.length === 0) {
+      eiList.innerHTML = '<p class="text-[11px] text-warmGray text-center py-1">この月の臨時収入はありません</p>';
+    } else {
+      eiList.innerHTML = extraForMonth.map(ei => {
+        const b = budgetState.buckets.find(x => x.id === ei.bucketId);
+        return `
+          <div class="flex items-center justify-between gap-2 bg-ecru/70 rounded-xl px-3 py-2 text-xs">
+            <div class="min-w-0">
+              <p class="font-bold text-charcoal truncate">+${formatYen(ei.amount)} <span class="text-[10px] font-medium text-warmGray ml-1">${escapeHtml(b ? b.name : '枠なし')}</span></p>
+              <p class="text-[10px] text-warmGray truncate">${escapeHtml(ei.date)} ${escapeHtml(ei.memo || '')}</p>
+            </div>
+            <button type="button" onclick="deleteExtraIncome('${ei.id}')" class="text-warmGray hover:text-dustyPinkDark shrink-0 p-1">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  // 振り直し履歴
+  const trCard = document.getElementById('budgetTransfersCard');
+  const trList = document.getElementById('budgetTransfersList');
+  const trMonth = budgetState.transfers.filter(t => t.month === ym);
+  if (trCard && trList) {
+    if (trMonth.length === 0) {
+      trCard.classList.add('hidden');
+    } else {
+      trCard.classList.remove('hidden');
+      trList.innerHTML = trMonth.map(t => {
+        const f = budgetState.buckets.find(x => x.id === t.fromBucketId);
+        const to = budgetState.buckets.find(x => x.id === t.toBucketId);
+        return `
+          <div class="flex items-center justify-between gap-2 bg-ecru/70 rounded-xl px-3 py-2 text-xs">
+            <div class="min-w-0">
+              <p class="font-bold text-charcoal truncate">${escapeHtml(f ? f.name : '?')} → ${escapeHtml(to ? to.name : '?')}：${formatYen(t.amount)}</p>
+              ${t.memo ? `<p class="text-[10px] text-warmGray truncate">${escapeHtml(t.memo)}</p>` : ''}
+            </div>
+            <button type="button" onclick="deleteBudgetTransfer('${t.id}')" class="text-warmGray hover:text-dustyPinkDark shrink-0 p-1">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  lucide.createIcons();
+}
+
+// 初期化時に読み込み
+loadBudgetData();
