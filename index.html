@@ -84,7 +84,7 @@
         </button>
 
         <button type="button" onclick="openGuideModal()" aria-label="設定とデータ管理" class="w-9 h-9 rounded-full bg-white border border-borderWarm flex items-center justify-center text-warmGray hover:text-charcoal active:scale-95 transition shadow-soft">
-          <i data-lucide="sparkles" class="w-4 h-4 text-dustyPinkDark"></i>
+          <i data-lucide="settings" class="w-4 h-4 text-dustyPinkDark"></i>
         </button>
       </div>
     </header>
@@ -720,17 +720,7 @@
             </ol>
           </div>
 
-          <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2.5">
-            <p class="font-bold text-sm text-charcoal flex items-center gap-1.5">
-              <i data-lucide="eraser" class="w-4 h-4 text-dustyPinkDark"></i> 2. データの初期化
-            </p>
-            <p class="text-warmGray">
-              最初に入っているサンプルデータを消去して、まっさらな状態から使い始められます。
-            </p>
-            <button type="button" onclick="clearAllDataToStart()" class="w-full bg-dustyPinkLight hover:bg-dustyPink/30 text-dustyPinkDark font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition">
-              <i data-lucide="trash-2" class="w-4 h-4"></i> サンプルデータをすべて消去して使い始める
-            </button>
-          </div>
+          
 
           <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2.5">
             <p class="font-bold text-sm text-sageDark flex items-center gap-1.5">
@@ -748,6 +738,32 @@
                 <input type="file" accept=".json" onchange="importBackupJson(event)" class="hidden" />
               </label>
             </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <p class="font-bold text-sm text-charcoal flex items-center gap-1.5">
+                <i data-lucide="hard-drive" class="w-4 h-4 text-dustyBlueDark"></i> 保存容量（localStorage）
+              </p>
+              <span id="storageUsagePercent" class="text-[11px] font-bold text-warmGray">0%</span>
+            </div>
+            <div class="w-full h-2 bg-ecru rounded-full overflow-hidden">
+              <div id="storageUsageBar" class="h-full bg-dustyBlue rounded-full transition-all duration-300" style="width: 0%;"></div>
+            </div>
+            <p id="storageUsageSummary" class="text-xs font-medium text-charcoal">計算中...</p>
+            <p id="storageUsageBreakdown" class="text-[11px] text-warmGray leading-relaxed"></p>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-borderWarm/80 space-y-2.5">
+            <p class="font-bold text-sm text-charcoal flex items-center gap-1.5">
+              <i data-lucide="rotate-ccw" class="w-4 h-4 text-dustyPinkDark"></i> データの初期化・リセット
+            </p>
+            <p class="text-warmGray">
+              現在の記録や設定をすべて消去して、まっさらな状態にリセットします。必要に応じて先に書き出しを行ってください。
+            </p>
+            <button type="button" onclick="clearAllDataToStart()" class="w-full bg-dustyPinkLight hover:bg-dustyPink/30 text-dustyPinkDark font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition">
+              <i data-lucide="trash-2" class="w-4 h-4"></i> データをすべて初期化・リセットする
+            </button>
           </div>
         </div>
       </div>

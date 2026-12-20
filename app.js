@@ -2179,7 +2179,71 @@ function renderClips() {
 // ==========================================
 // 8. 設定・データ管理・バックアップ
 // ==========================================
+
+function formatBytesShort(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(2)} MB`;
+}
+
+function updateStorageUsageDisplay() {
+  const summaryEl = document.getElementById('storageUsageSummary');
+  const percentEl = document.getElementById('storageUsagePercent');
+  const barEl = document.getElementById('storageUsageBar');
+  const breakdownEl = document.getElementById('storageUsageBreakdown');
+  if (!summaryEl || !percentEl || !barEl || !breakdownEl) return;
+
+  const limitBytes = 5 * 1024 * 1024; // iOS Safari の一般的な目安 5MB
+  let totalBytes = 0;
+  let clipsBytes = 0;
+  let expensesBytes = 0;
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      const v = localStorage.getItem(k) || '';
+      const bytes = (k.length + v.length) * 2;
+      totalBytes += bytes;
+
+      if (k.indexOf('clip') !== -1 || k.indexOf('CLIP') !== -1) {
+        clipsBytes += bytes;
+      } else if (
+        k.indexOf('expense') !== -1 || k.indexOf('EXPENSE') !== -1 ||
+        k.indexOf('fixed') !== -1 || k.indexOf('FIXED') !== -1 ||
+        k.indexOf('card') !== -1 || k.indexOf('CARD') !== -1
+      ) {
+        expensesBytes += bytes;
+      }
+    }
+  } catch (e) {
+    summaryEl.textContent = '使用量を取得できませんでした';
+    return;
+  }
+
+  const otherBytes = Math.max(0, totalBytes - clipsBytes - expensesBytes);
+  const pct = Math.min(100, Math.round((totalBytes / limitBytes) * 100));
+
+  summaryEl.textContent = `約 ${formatBytesShort(totalBytes)} / 5.00 MB（${pct}%）`;
+  percentEl.textContent = `${pct}%`;
+  barEl.style.width = `${Math.max(totalBytes > 0 ? 2 : 0, pct)}%`;
+
+  barEl.classList.remove('bg-dustyBlue', 'bg-lavenderDark', 'bg-dustyPinkDark');
+  if (pct >= 80) {
+    barEl.classList.add('bg-dustyPinkDark');
+  } else if (pct >= 50) {
+    barEl.classList.add('bg-lavenderDark');
+  } else {
+    barEl.classList.add('bg-dustyBlue');
+  }
+
+  breakdownEl.textContent = `内訳目安：Webクリップ ${formatBytesShort(clipsBytes)} ／ 支出・カード ${formatBytesShort(expensesBytes)} ／ その他 ${formatBytesShort(otherBytes)}`;
+}
+
 function openGuideModal() {
+  updateStorageUsageDisplay();
   document.getElementById('guideModal').classList.remove('hidden');
   lucide.createIcons();
 }
