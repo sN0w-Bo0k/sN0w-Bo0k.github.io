@@ -2823,6 +2823,27 @@ async function deleteCardPreset(name) {
   renderCards();
 }
 
+async function renameCardPreset(index) {
+  const currentName = (state.cardPresets || [])[index];
+  if (!currentName) return;
+
+  const nextRaw = window.prompt('新しい名目を入力してください', currentName);
+  if (nextRaw === null) return;
+  const nextName = nextRaw.trim();
+  if (!nextName || nextName === currentName) return;
+
+  if (state.cardPresets.some((p, i) => i !== index && p === nextName)) {
+    showToast('同じ名目がすでに登録されています');
+    return;
+  }
+
+  state.cardPresets[index] = nextName;
+  saveAll();
+  renderCardPresetsManageList();
+  renderCards();
+  showToast('名目を変更しました');
+}
+
 function renderCardPresetsManageList() {
   const el = document.getElementById('cardPresetsManageList');
   if (!el) return;
@@ -2830,12 +2851,18 @@ function renderCardPresetsManageList() {
     el.innerHTML = `<div class="text-center py-6 text-xs text-warmGray bg-white/70 rounded-2xl border border-dashed border-borderWarm">まだ登録がありません</div>`;
     return;
   }
-  el.innerHTML = state.cardPresets.map(name => `
+  el.innerHTML = state.cardPresets.map((name, idx) => `
     <div class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2">
-      <span class="text-sm font-medium text-charcoal truncate">${escapeHtml(name)}</span>
-      <button type="button" onclick="deleteCardPreset('${escapeHtml(name).replace(/'/g, "\\'")}')" aria-label="削除" class="p-1.5 text-warmGray/60 hover:text-dustyPinkDark">
-        <i data-lucide="trash-2" class="w-4 h-4"></i>
-      </button>
+      <span class="text-sm font-medium text-charcoal truncate flex-1 min-w-0">${escapeHtml(name)}</span>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="renameCardPreset(${idx})" aria-label="名前を変更"
+          class="px-2.5 py-1.5 rounded-xl bg-ecru text-charcoal text-[11px] font-bold active:scale-95 transition">
+          名称変更
+        </button>
+        <button type="button" onclick="deleteCardPreset('${escapeHtml(name).replace(/'/g, "\\'")}')" aria-label="削除" class="p-1.5 text-warmGray/60 hover:text-dustyPinkDark">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </div>
     </div>
   `).join('');
   lucide.createIcons();
@@ -2949,7 +2976,7 @@ function openItemManageModal(type) {
   if (titleSpan) titleSpan.textContent = cfg.title;
 
   const noteEl = document.getElementById('itemManageModalNote');
-  if (noteEl) noteEl.textContent = cfg.note;
+  if (noteEl) { noteEl.textContent = ''; noteEl.classList.add('hidden'); }
 
   const inputEl = document.getElementById('itemManageAddInput');
   if (inputEl) {
