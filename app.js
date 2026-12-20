@@ -889,13 +889,7 @@ function renderExpenses() {
 
   // 登録済みカスタムカテゴリー選択時のみ「カテゴリーを削除」バーを表示
   const manageBar = document.getElementById('expenseCategoryManageBar');
-  const manageLabel = document.getElementById('currentExpenseCategoryLabel');
-  if (state.expenseFilterCategory !== 'all' && state.expenseFilterCategory !== UNCATEGORIZED_EXPENSE_CAT && state.expenseCategories.includes(state.expenseFilterCategory)) {
-    
-    manageLabel.textContent = `🏷️ ${state.expenseFilterCategory}`;
-  } else {
-    
-  }
+
 
   // 明細一覧描画
   const filteredItems = state.expenseFilterCategory === 'all'
@@ -1827,13 +1821,7 @@ function renderClipFolders() {
 
   bar.innerHTML = html;
 
-  const selectedFolderObj = state.clipFolders.find(f => f.id === state.selectedClipFolderId);
-  if (selectedFolderObj) {
-    
-    currentLabel.textContent = `📁 ${selectedFolderObj.name}`;
-  } else {
-    
-  }
+
 }
 
 function populateClipFolderSelect(selectedId = '') {
