@@ -891,10 +891,10 @@ function renderExpenses() {
   const manageBar = document.getElementById('expenseCategoryManageBar');
   const manageLabel = document.getElementById('currentExpenseCategoryLabel');
   if (state.expenseFilterCategory !== 'all' && state.expenseFilterCategory !== UNCATEGORIZED_EXPENSE_CAT && state.expenseCategories.includes(state.expenseFilterCategory)) {
-    manageBar.classList.remove('hidden');
+    
     manageLabel.textContent = `🏷️ ${state.expenseFilterCategory}`;
   } else {
-    manageBar.classList.add('hidden');
+    
   }
 
   // 明細一覧描画
@@ -1683,11 +1683,11 @@ function renderShopFilterBar() {
   const isSpecificShop = state.shoppingFilter !== 'all' && state.shoppingFilter !== 'anywhere';
   if (isSpecificShop) {
     optionsBar.classList.remove('hidden');
-    deleteShopBtn.classList.remove('hidden');
+    
     toggleEl.checked = state.includeAnywhere;
   } else {
     optionsBar.classList.add('hidden');
-    deleteShopBtn.classList.add('hidden');
+    
   }
 }
 
@@ -1829,10 +1829,10 @@ function renderClipFolders() {
 
   const selectedFolderObj = state.clipFolders.find(f => f.id === state.selectedClipFolderId);
   if (selectedFolderObj) {
-    manageBar.classList.remove('hidden');
+    
     currentLabel.textContent = `📁 ${selectedFolderObj.name}`;
   } else {
-    manageBar.classList.add('hidden');
+    
   }
 }
 
