@@ -162,7 +162,10 @@
           </div>
 
           <!-- カテゴリー選択チップ（＋で自由に追加可能） -->
-          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="expenseCategorySelectPills"></div>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-[10.5px] font-bold text-warmGray shrink-0 whitespace-nowrap">カテゴリー:</span>
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 min-w-0" id="expenseCategorySelectPills"></div>
+          </div>
 
           <!-- メモ入力 -->
           <input type="text" id="expenseMemoInput" placeholder="メモ（例：ランチ、スーパーの食材、書籍など・任意）" maxlength="120" class="w-full text-xs bg-ecru/70 rounded-xl px-3 py-2 text-charcoal placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-lavender/50" />
@@ -798,6 +801,41 @@
         </div>
 
         <p class="text-[10.5px] text-warmGray text-center pt-2">今後ミニツールを追加した際も、ここに並びます。</p>
+      </div>
+    </div>
+
+
+    <!-- モーダル13: 項目管理モーダル（カテゴリー・お店・フォルダ共用） -->
+    <div id="itemManageModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div class="animate-fade-up bg-ecru w-full max-w-[480px] rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-borderWarm max-h-[88dvh] flex flex-col">
+        <div class="flex items-center justify-between pb-3 border-b border-borderWarm shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <h2 id="itemManageModalTitle" class="text-base font-bold text-charcoal flex items-center gap-1.5 truncate">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4 text-lavenderDark shrink-0"></i>
+              <span>管理</span>
+            </h2>
+            <button type="button" id="itemManageReorderBtn"
+              class="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-white text-warmGray font-bold border border-borderWarm active:scale-95 transition">
+              ⇅ 並び替え
+            </button>
+          </div>
+          <button type="button" onclick="closeItemManageModal()" class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-warmGray shrink-0">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <p id="itemManageModalNote" class="text-[11px] text-warmGray pt-3 pb-2 shrink-0 leading-relaxed"></p>
+
+        <form id="itemManageAddForm" class="flex items-center gap-2 pb-3 shrink-0">
+          <input type="text" id="itemManageAddInput" maxlength="24" required
+            class="flex-1 min-w-0 bg-white rounded-xl px-3.5 py-2.5 text-sm text-charcoal border border-borderWarm focus:outline-none focus:ring-2 focus:ring-lavender" />
+          <button type="submit" id="itemManageAddBtn"
+            class="shrink-0 bg-lavenderDark text-white font-bold px-4 py-2.5 rounded-xl text-xs active:scale-95 transition">
+            追加
+          </button>
+        </form>
+
+        <div id="itemManageList" class="flex-1 overflow-y-auto space-y-2 pb-2"></div>
       </div>
     </div>
 

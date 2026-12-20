@@ -599,13 +599,9 @@ function renderExpenseCategoryPills() {
   }).join('');
 
   html += `
-    <button type="button" onclick="openExpenseCategoryModal()"
+    <button type="button" onclick="openItemManageModal('expenseCategories')"
       class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-lavenderLight text-lavenderDark font-bold border border-lavender/50 active:scale-95 transition">
-      ＋ カテゴリー
-    </button>
-    <button type="button" onclick="openReorderModal('expenseCategories')"
-      class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-white text-warmGray font-bold border border-borderWarm active:scale-95 transition">
-      ⇅ 並び替え
+      管理
     </button>
   `;
 
@@ -1533,13 +1529,9 @@ function renderShopSelectPills() {
   });
 
   html += `
-    <button type="button" onclick="openShopTagModal()"
+    <button type="button" onclick="openItemManageModal('shops')"
       class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-sageLight text-sageDark font-bold border border-sage/40 active:scale-95 transition">
-      ＋ お店
-    </button>
-    <button type="button" onclick="openReorderModal('shops')"
-      class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1 rounded-full bg-white text-warmGray font-bold border border-borderWarm active:scale-95 transition">
-      ⇅ 並び替え
+      管理
     </button>
   `;
 
@@ -1827,13 +1819,9 @@ function renderClipFolders() {
   }
 
   html += `
-    <button type="button" onclick="openFolderModal('create')"
+    <button type="button" onclick="openItemManageModal('clipFolders')"
       class="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-full bg-dustyBlueLight text-dustyBlueDark font-bold border border-dustyBlue/40 active:scale-95 transition">
-      ＋ フォルダ
-    </button>
-    <button type="button" onclick="openReorderModal('clipFolders')"
-      class="shrink-0 whitespace-nowrap text-xs px-2.5 py-1.5 rounded-full bg-white text-warmGray font-bold border border-borderWarm active:scale-95 transition">
-      ⇅ 並び替え
+      管理
     </button>
   `;
 
@@ -2363,7 +2351,11 @@ function openReorderModal(type) {
 
 function closeReorderModal() {
   document.getElementById('reorderModal').classList.add('hidden');
+  const prevType = reorderTargetType;
   reorderTargetType = '';
+  if (currentManageType && prevType === currentManageType) {
+    renderItemManageList();
+  }
 }
 
 function moveReorderItem(index, delta) {
@@ -2922,6 +2914,278 @@ function renderCards() {
   lucide.createIcons();
 }
 
+
+// ==========================================
+// 8-4. 共通管理モーダル（カテゴリー・お店・フォルダ）
+// ==========================================
+let currentManageType = '';
+
+function openItemManageModal(type) {
+  currentManageType = type;
+
+  const configMap = {
+    expenseCategories: {
+      title: 'カテゴリーを管理',
+      placeholder: '例：交通費、美容代、ペット',
+      note: '※カテゴリーを削除すると、そこに登録されていた支出は「未分類」へ移動します（「未分類」は削除できません）。',
+      btnClass: 'bg-lavenderDark'
+    },
+    shops: {
+      title: 'お店を管理',
+      placeholder: '例：スーパー、ドラッグストア、100均',
+      note: '※お店を削除すると、そこに登録されていた買い物アイテムは「指定なし（どこでもOK）」へ移動します。',
+      btnClass: 'bg-sageDark'
+    },
+    clipFolders: {
+      title: 'フォルダを管理',
+      placeholder: '例：🎁 プレゼント候補、📚 勉強メモ',
+      note: '※フォルダを削除すると、その中のクリップは「未分類」へ移動します。',
+      btnClass: 'bg-dustyBlueDark'
+    }
+  };
+
+  const cfg = configMap[type] || { title: '管理', placeholder: '', note: '', btnClass: 'bg-lavenderDark' };
+  const titleSpan = document.querySelector('#itemManageModalTitle span');
+  if (titleSpan) titleSpan.textContent = cfg.title;
+
+  const noteEl = document.getElementById('itemManageModalNote');
+  if (noteEl) noteEl.textContent = cfg.note;
+
+  const inputEl = document.getElementById('itemManageAddInput');
+  if (inputEl) {
+    inputEl.value = '';
+    inputEl.placeholder = cfg.placeholder;
+  }
+
+  const addBtn = document.getElementById('itemManageAddBtn');
+  if (addBtn) {
+    addBtn.className = `shrink-0 ${cfg.btnClass} text-white font-bold px-4 py-2.5 rounded-xl text-xs active:scale-95 transition`;
+  }
+
+  const reorderBtn = document.getElementById('itemManageReorderBtn');
+  if (reorderBtn) {
+    reorderBtn.onclick = () => openReorderModal(type);
+  }
+
+  const formEl = document.getElementById('itemManageAddForm');
+  if (formEl) {
+    formEl.onsubmit = submitItemManageAdd;
+  }
+
+  renderItemManageList();
+  document.getElementById('itemManageModal').classList.remove('hidden');
+  lucide.createIcons();
+}
+
+function closeItemManageModal() {
+  document.getElementById('itemManageModal').classList.add('hidden');
+  currentManageType = '';
+}
+
+function submitItemManageAdd(e) {
+  e.preventDefault();
+  const inputEl = document.getElementById('itemManageAddInput');
+  const name = (inputEl ? inputEl.value : '').trim();
+  if (!name) return;
+
+  if (currentManageType === 'expenseCategories') {
+    if (state.expenseCategories.includes(name)) {
+      showToast('すでに登録されているカテゴリーです');
+      return;
+    }
+    const withoutUncat = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT);
+    withoutUncat.push(name);
+    state.expenseCategories = [...withoutUncat, UNCATEGORIZED_EXPENSE_CAT];
+    state.selectedExpenseCategoryForNew = name;
+    saveAll();
+    renderExpenses();
+  } else if (currentManageType === 'shops') {
+    if (state.shops.includes(name)) {
+      showToast('すでに登録されているお店です');
+      return;
+    }
+    state.shops.push(name);
+    state.selectedShopForNew = name;
+    saveAll();
+    renderShopping();
+  } else if (currentManageType === 'clipFolders') {
+    if (state.clipFolders.some(f => f.name === name)) {
+      showToast('同じ名前のフォルダがすでにあります');
+      return;
+    }
+    state.clipFolders.push({ id: 'f_' + Date.now(), name });
+    saveAll();
+    renderClipFolders();
+    renderClips();
+  }
+
+  inputEl.value = '';
+  renderItemManageList();
+  showToast(`「${name}」を追加しました`);
+}
+
+async function renameManagedItem(index) {
+  let currentName = '';
+  if (currentManageType === 'expenseCategories') {
+    const movable = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT);
+    currentName = movable[index];
+  } else if (currentManageType === 'shops') {
+    currentName = state.shops[index];
+  } else if (currentManageType === 'clipFolders') {
+    const folder = state.clipFolders[index];
+    currentName = folder ? folder.name : '';
+  }
+  if (!currentName) return;
+
+  const nextRaw = window.prompt('新しい名前を入力してください', currentName);
+  if (nextRaw === null) return;
+  const nextName = nextRaw.trim();
+  if (!nextName || nextName === currentName) return;
+
+  if (currentManageType === 'expenseCategories') {
+    if (nextName === UNCATEGORIZED_EXPENSE_CAT || state.expenseCategories.includes(nextName)) {
+      showToast('使用できない名前、または重複しています');
+      return;
+    }
+    const movable = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT);
+    movable[index] = nextName;
+    state.expenseCategories = [...movable, UNCATEGORIZED_EXPENSE_CAT];
+    state.expenses.forEach(item => {
+      if (item.category === currentName) item.category = nextName;
+    });
+    if (state.selectedExpenseCategoryForNew === currentName) state.selectedExpenseCategoryForNew = nextName;
+    if (state.selectedExpenseCategoryFilter === currentName) state.selectedExpenseCategoryFilter = nextName;
+    saveAll();
+    renderExpenses();
+  } else if (currentManageType === 'shops') {
+    if (state.shops.includes(nextName)) {
+      showToast('同じお店がすでに登録されています');
+      return;
+    }
+    state.shops[index] = nextName;
+    state.shopping.forEach(item => {
+      if (item.shop === currentName) item.shop = nextName;
+    });
+    if (state.selectedShopForNew === currentName) state.selectedShopForNew = nextName;
+    if (state.selectedShopFilter === currentName) state.selectedShopFilter = nextName;
+    saveAll();
+    renderShopping();
+  } else if (currentManageType === 'clipFolders') {
+    if (state.clipFolders.some((f, i) => i !== index && f.name === nextName)) {
+      showToast('同じ名前のフォルダがすでにあります');
+      return;
+    }
+    state.clipFolders[index].name = nextName;
+    saveAll();
+    renderClipFolders();
+    renderClips();
+  }
+
+  renderItemManageList();
+  showToast('名前を変更しました');
+}
+
+async function deleteManagedItem(index) {
+  if (currentManageType === 'expenseCategories') {
+    const movable = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT);
+    const target = movable[index];
+    if (!target) return;
+    const ok = await askConfirm(`「${target}」を削除しますか？\n登録済みの支出は「未分類」へ移動します。`);
+    if (!ok) return;
+
+    movable.splice(index, 1);
+    state.expenseCategories = [...movable, UNCATEGORIZED_EXPENSE_CAT];
+    state.expenses.forEach(item => {
+      if (item.category === target) item.category = UNCATEGORIZED_EXPENSE_CAT;
+    });
+    if (state.selectedExpenseCategoryForNew === target) state.selectedExpenseCategoryForNew = state.expenseCategories[0] || UNCATEGORIZED_EXPENSE_CAT;
+    if (state.selectedExpenseCategoryFilter === target) state.selectedExpenseCategoryFilter = 'all';
+    saveAll();
+    renderExpenses();
+  } else if (currentManageType === 'shops') {
+    const target = state.shops[index];
+    if (!target) return;
+    const ok = await askConfirm(`「${target}」を削除しますか？\n登録済みの買い物アイテムは「指定なし」へ移動します。`);
+    if (!ok) return;
+
+    state.shops.splice(index, 1);
+    state.shopping.forEach(item => {
+      if (item.shop === target) item.shop = '';
+    });
+    if (state.selectedShopForNew === target) state.selectedShopForNew = state.shops[0] || '';
+    if (state.selectedShopFilter === target) state.selectedShopFilter = 'all';
+    saveAll();
+    renderShopping();
+  } else if (currentManageType === 'clipFolders') {
+    const folder = state.clipFolders[index];
+    if (!folder) return;
+    const ok = await askConfirm(`フォルダ「${folder.name}」を削除しますか？\n中のクリップは「未分類」へ移動します。`);
+    if (!ok) return;
+
+    state.clipFolders.splice(index, 1);
+    state.clips.forEach(clip => {
+      if (clip.folderId === folder.id) clip.folderId = '';
+    });
+    if (state.selectedClipFolderId === folder.id) state.selectedClipFolderId = 'all';
+    saveAll();
+    renderClipFolders();
+    renderClips();
+  }
+
+  renderItemManageList();
+  showToast('削除しました');
+}
+
+function renderItemManageList() {
+  const listEl = document.getElementById('itemManageList');
+  if (!listEl) return;
+
+  let rows = [];
+  let lockedName = '';
+
+  if (currentManageType === 'expenseCategories') {
+    rows = state.expenseCategories.filter(c => c !== UNCATEGORIZED_EXPENSE_CAT).map((name, idx) => ({ idx, name }));
+    lockedName = UNCATEGORIZED_EXPENSE_CAT;
+  } else if (currentManageType === 'shops') {
+    rows = (state.shops || []).map((name, idx) => ({ idx, name }));
+  } else if (currentManageType === 'clipFolders') {
+    rows = (state.clipFolders || []).map((f, idx) => ({ idx, name: f.name }));
+  }
+
+  if (rows.length === 0 && !lockedName) {
+    listEl.innerHTML = `<div class="text-center py-6 text-xs text-warmGray bg-white/70 rounded-2xl border border-dashed border-borderWarm">まだ登録がありません</div>`;
+    return;
+  }
+
+  let html = rows.map(r => `
+    <div class="bg-white rounded-2xl px-3.5 py-2.5 border border-borderWarm/80 flex items-center justify-between gap-2">
+      <span class="text-sm font-medium text-charcoal truncate flex-1 min-w-0">${escapeHtml(r.name)}</span>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="renameManagedItem(${r.idx})" aria-label="名前を変更"
+          class="px-2.5 py-1.5 rounded-xl bg-ecru text-charcoal text-[11px] font-bold active:scale-95 transition">
+          名称変更
+        </button>
+        <button type="button" onclick="deleteManagedItem(${r.idx})" aria-label="削除"
+          class="p-1.5 text-warmGray/60 hover:text-dustyPinkDark">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  `).join('');
+
+  if (lockedName) {
+    html += `
+      <div class="bg-ecru/80 rounded-2xl px-3.5 py-2.5 border border-borderWarm/70 flex items-center justify-between gap-2 opacity-80">
+        <span class="text-sm font-medium text-warmGray truncate">${escapeHtml(lockedName)}</span>
+        <span class="text-[10px] font-bold text-warmGray bg-white px-2 py-0.5 rounded-full border border-borderWarm shrink-0">削除不可</span>
+      </div>
+    `;
+  }
+
+  listEl.innerHTML = html;
+  lucide.createIcons();
+}
+
 // ==========================================
 // 9. オフライン検知 & Service Worker登録
 // ==========================================
@@ -2938,7 +3202,7 @@ window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
 
 window.addEventListener('DOMContentLoaded', () => {
-  ['guideModal', 'annualReportModal', 'expenseEditModal', 'fixedExpensesModal', 'reorderModal', 'toolsMenuModal', 'cardPresetsModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
+  ['guideModal', 'annualReportModal', 'expenseEditModal', 'fixedExpensesModal', 'reorderModal', 'toolsMenuModal', 'cardPresetsModal', 'itemManageModal', 'expenseCategoryModal', 'taskEditModal', 'clipModal', 'folderModal', 'shopTagModal', 'confirmDialog'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });

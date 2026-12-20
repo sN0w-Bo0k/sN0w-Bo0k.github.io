@@ -98,6 +98,7 @@ input[type="date"]::-webkit-date-and-time-value {
   #reorderModal,
   #toolsMenuModal,
   #cardPresetsModal,
+  #itemManageModal,
   #expenseEditModal,
   #expenseCategoryModal,
   #taskEditModal,
