@@ -18,11 +18,7 @@ const STORAGE_KEYS = {
   INCLUDE_ANYWHERE: 'kusumi_app_include_anywhere_v4',
   CLIPS: 'kusumi_app_clips_v3',
   CLIP_FOLDERS: 'kusumi_app_clip_folders_v3',
-  INITIALIZED: 'kusumi_app_init_v8',
-  INCOME_PLANS: 'yuru_tool_income_plans_v35',
-  INCOME_WINDFALLS: 'yuru_tool_income_windfalls_v35',
-  INCOME_REALLOCATIONS: 'yuru_tool_income_reallocations_v35',
-  INCOME_BUCKET_BASES: 'yuru_tool_income_bucket_bases_v35'
+  INITIALIZED: 'kusumi_app_init_v8'
 };
 
 const UNCATEGORIZED_EXPENSE_CAT = '未分類';
@@ -56,11 +52,6 @@ let state = {
   selectedExpenseCategoryForNew: '食費',
   expenseFilterCategory: 'all',
   selectedExpenseMonth: getCurrentYearMonth(), // 'YYYY-MM'
-  selectedIncomeMonth: getCurrentYearMonth(), // 'YYYY-MM'
-  incomePlans: {},
-  incomeWindfalls: [],
-  incomeReallocations: [],
-  incomeBucketBases: { '自由費': 30000, '食費': 35000, '貯金': 30000 },
   expenses: [],
   fixedExpenses: [],
   fixedExpenseAppliedMonths: {}, // { 'YYYY-MM': true }
@@ -2248,18 +2239,7 @@ function updateStorageUsageDisplay() {
     barEl.classList.add('bg-dustyBlue');
   }
 
-  let incomeBytes = 0;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k) continue;
-      if (k.indexOf('income') !== -1 || k.indexOf('INCOME') !== -1) {
-        incomeBytes += (k.length + (localStorage.getItem(k) || '').length) * 2;
-      }
-    }
-  } catch (e) {}
-  const otherAdjusted = Math.max(0, otherBytes - incomeBytes);
-  breakdownEl.textContent = `内訳目安：Webクリップ ${formatBytesShort(clipsBytes)} ／ 支出・カード ${formatBytesShort(expensesBytes)} ／ 収入・残金 ${formatBytesShort(incomeBytes)} ／ その他 ${formatBytesShort(otherAdjusted)}`;
+  breakdownEl.textContent = `内訳目安：Webクリップ ${formatBytesShort(clipsBytes)} ／ 支出・カード ${formatBytesShort(expensesBytes)} ／ その他 ${formatBytesShort(otherBytes)}`;
 }
 
 function openGuideModal() {
@@ -2294,10 +2274,6 @@ async function clearAllDataToStart() {
   state.clips = [];
   state.clipFolders = [];
   state.selectedClipFolderId = 'all';
-  state.incomePlans = {};
-  state.incomeWindfalls = [];
-  state.incomeReallocations = [];
-  state.incomeBucketBases = { '自由費': 30000, '食費': 35000, '貯金': 30000 };
   saveAll();
   localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
 
@@ -2329,11 +2305,7 @@ function exportBackupJson() {
     cardHistory: state.cardHistory,
     cardPresets: state.cardPresets,
     clipFolders: state.clipFolders,
-    clips: state.clips,
-    incomePlans: state.incomePlans,
-    incomeWindfalls: state.incomeWindfalls,
-    incomeReallocations: state.incomeReallocations,
-    incomeBucketBases: state.incomeBucketBases
+    clips: state.clips
   };
   const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -2380,10 +2352,6 @@ function importBackupJson(event) {
         state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
         state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
-        state.incomePlans = (data.incomePlans && typeof data.incomePlans === 'object') ? data.incomePlans : {};
-        state.incomeWindfalls = Array.isArray(data.incomeWindfalls) ? data.incomeWindfalls : [];
-        state.incomeReallocations = Array.isArray(data.incomeReallocations) ? data.incomeReallocations : [];
-        state.incomeBucketBases = (data.incomeBucketBases && typeof data.incomeBucketBases === 'object') ? data.incomeBucketBases : { '自由費': 30000, '食費': 35000, '貯金': 30000 };
         state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
         saveAll();
@@ -2683,7 +2651,6 @@ function closeToolsMenuModal() {
 }
 
 function openToolFromMenu(tabName) {
-  if (toolName === 'income') { openIncomeModal(); return; }
   closeToolsMenuModal();
   switchTab(tabName);
 }
@@ -3438,278 +3405,3 @@ window.addEventListener('DOMContentLoaded', () => {
     }, { passive: true });
   });
 })();
-
-
-// ==========================================
-// 収入・残金管理（v35: 暦月ベース・自動繰越・再配分・臨時収入）
-// ==========================================
-function getIncomeBuckets() {
-  const baseKeys = Object.keys(state.incomeBucketBases || {});
-  const cats = Array.isArray(state.expenseCategories) ? state.expenseCategories : [];
-  return Array.from(new Set(['自由費', '貯金', ...baseKeys, ...cats]));
-}
-
-function ensureIncomePlan(ym) {
-  if (!state.incomePlans || typeof state.incomePlans !== 'object') state.incomePlans = {};
-  if (!state.incomePlans[ym]) state.incomePlans[ym] = { salary: 0, allocations: {} };
-  if (!state.incomePlans[ym].allocations || typeof state.incomePlans[ym].allocations !== 'object') {
-    state.incomePlans[ym].allocations = {};
-  }
-  return state.incomePlans[ym];
-}
-
-function openIncomeModal() {
-  state.selectedIncomeMonth = state.selectedExpenseMonth || getCurrentYearMonth();
-  const dateInput = document.getElementById('windfallDateInput');
-  if (dateInput && !dateInput.value) dateInput.value = `${state.selectedIncomeMonth}-01`;
-  renderIncomeModal();
-  document.getElementById('incomeModal').classList.remove('hidden');
-  lucide.createIcons();
-}
-
-function closeIncomeModal() {
-  document.getElementById('incomeModal').classList.add('hidden');
-}
-
-function shiftIncomeMonth(delta) {
-  const [y, m] = (state.selectedIncomeMonth || getCurrentYearMonth()).split('-').map(Number);
-  const d = new Date(y, (m - 1) + delta, 1);
-  state.selectedIncomeMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  renderIncomeModal();
-}
-
-function saveIncomeSalary(val) {
-  const plan = ensureIncomePlan(state.selectedIncomeMonth);
-  plan.salary = Math.max(0, Math.round(Number(val) || 0));
-  saveAll();
-  renderIncomeModal();
-}
-
-function applySavedBucketBasesToMonth() {
-  const plan = ensureIncomePlan(state.selectedIncomeMonth);
-  const bases = state.incomeBucketBases || {};
-  Object.keys(bases).forEach(b => { plan.allocations[b] = Math.round(Number(bases[b]) || 0); });
-  saveAll();
-  renderIncomeModal();
-  showToast('基本の割り振り額を反映しました');
-}
-
-function updateIncomeAllocation(bucket, val) {
-  const plan = ensureIncomePlan(state.selectedIncomeMonth);
-  const num = Math.round(Number(val) || 0);
-  plan.allocations[bucket] = num;
-  if (!state.incomeBucketBases) state.incomeBucketBases = {};
-  state.incomeBucketBases[bucket] = num;
-  saveAll();
-  renderIncomeModal();
-}
-
-function addIncomeReallocation(e) {
-  e.preventDefault();
-  const fromBucket = document.getElementById('reallocFromSelect').value;
-  const toBucket = document.getElementById('reallocToSelect').value;
-  const amount = Math.round(Number(document.getElementById('reallocAmountInput').value) || 0);
-  if (!fromBucket || !toBucket || fromBucket === toBucket || amount <= 0) return;
-  if (!Array.isArray(state.incomeReallocations)) state.incomeReallocations = [];
-  state.incomeReallocations.push({ id: 'realloc_' + Date.now(), month: state.selectedIncomeMonth, fromBucket, toBucket, amount });
-  document.getElementById('reallocAmountInput').value = '';
-  saveAll();
-  renderIncomeModal();
-  showToast(`${fromBucket} → ${toBucket} に ${formatYen(amount)} を振り直しました`);
-}
-
-function deleteIncomeReallocation(id) {
-  state.incomeReallocations = (state.incomeReallocations || []).filter(r => r.id !== id);
-  saveAll();
-  renderIncomeModal();
-}
-
-function addIncomeWindfall(e) {
-  e.preventDefault();
-  const dateVal = document.getElementById('windfallDateInput').value || `${state.selectedIncomeMonth}-01`;
-  const amount = Math.round(Number(document.getElementById('windfallAmountInput').value) || 0);
-  const bucket = document.getElementById('windfallBucketSelect').value || '自由費';
-  const memo = (document.getElementById('windfallMemoInput').value || '').trim();
-  if (amount <= 0) return;
-  const month = dateVal.slice(0, 7) || state.selectedIncomeMonth;
-  if (!Array.isArray(state.incomeWindfalls)) state.incomeWindfalls = [];
-  state.incomeWindfalls.push({ id: 'wf_' + Date.now(), month, date: dateVal, amount, bucket, memo });
-  state.selectedIncomeMonth = month;
-  document.getElementById('windfallAmountInput').value = '';
-  document.getElementById('windfallMemoInput').value = '';
-  saveAll();
-  renderIncomeModal();
-  showToast(`臨時収入 ${formatYen(amount)} を登録しました`);
-}
-
-function deleteIncomeWindfall(id) {
-  state.incomeWindfalls = (state.incomeWindfalls || []).filter(w => w.id !== id);
-  saveAll();
-  renderIncomeModal();
-}
-
-function computeIncomeBalancesUpTo(targetYm) {
-  const buckets = getIncomeBuckets();
-  const allMonthsSet = new Set([
-    ...Object.keys(state.incomePlans || {}),
-    ...(state.expenses || []).map(x => (x.date || '').slice(0, 7)).filter(Boolean),
-    ...(state.incomeWindfalls || []).map(x => x.month).filter(Boolean),
-    ...(state.incomeReallocations || []).map(x => x.month).filter(Boolean),
-    targetYm
-  ]);
-  const months = Array.from(allMonthsSet).filter(m => m <= targetYm).sort();
-  const carry = {};
-  buckets.forEach(b => { carry[b] = 0; });
-
-  let monthCarryIn = {};
-  let monthSpent = {};
-  let monthBalance = {};
-
-  months.forEach(ym => {
-    const plan = (state.incomePlans && state.incomePlans[ym]) ? state.incomePlans[ym] : { salary: 0, allocations: {} };
-    const alloc = {};
-    const spent = {};
-    const wind = {};
-    const reallocDelta = {};
-    buckets.forEach(b => {
-      alloc[b] = Math.round(Number((plan.allocations && plan.allocations[b]) || 0));
-      spent[b] = 0;
-      wind[b] = 0;
-      reallocDelta[b] = 0;
-    });
-    (state.incomeWindfalls || []).filter(w => w.month === ym).forEach(w => {
-      const b = w.bucket || '自由費';
-      wind[b] = (wind[b] || 0) + Math.round(Number(w.amount) || 0);
-    });
-    (state.incomeReallocations || []).filter(r => r.month === ym).forEach(r => {
-      const amt = Math.round(Number(r.amount) || 0);
-      reallocDelta[r.fromBucket] = (reallocDelta[r.fromBucket] || 0) - amt;
-      reallocDelta[r.toBucket] = (reallocDelta[r.toBucket] || 0) + amt;
-    });
-    (state.expenses || []).filter(x => (x.date || '').startsWith(ym + '-')).forEach(x => {
-      const cat = x.category || UNCATEGORIZED_EXPENSE_CAT;
-      spent[cat] = (spent[cat] || 0) + Math.round(Number(x.amount) || 0);
-    });
-
-    const nextCarry = {};
-    const nextBalance = {};
-    buckets.forEach(b => {
-      const totalIn = (carry[b] || 0) + (alloc[b] || 0) + (wind[b] || 0) + (reallocDelta[b] || 0);
-      const bal = b === '貯金' ? totalIn : (totalIn - (spent[b] || 0));
-      nextBalance[b] = bal;
-      nextCarry[b] = bal;
-    });
-
-    if (ym === targetYm) {
-      monthCarryIn = { ...carry };
-      monthSpent = spent;
-      monthBalance = nextBalance;
-    }
-    Object.assign(carry, nextCarry);
-  });
-
-  return { buckets, monthCarryIn, monthSpent, monthBalance };
-}
-
-function renderIncomeModal() {
-  const ym = state.selectedIncomeMonth || getCurrentYearMonth();
-  const plan = ensureIncomePlan(ym);
-  const { buckets, monthCarryIn, monthSpent, monthBalance } = computeIncomeBalancesUpTo(ym);
-
-  const labelEl = document.getElementById('incomeMonthLabel');
-  if (labelEl) labelEl.textContent = formatYearMonthLabel(ym);
-
-  const salaryInput = document.getElementById('incomeSalaryInput');
-  if (salaryInput && document.activeElement !== salaryInput) salaryInput.value = plan.salary || '';
-
-  const freeBal = monthBalance['自由費'] || 0;
-  const freeCarry = monthCarryIn['自由費'] || 0;
-  const freeBalEl = document.getElementById('incomeFreeBalance');
-  const freeCarryEl = document.getElementById('incomeFreeCarryNote');
-  if (freeBalEl) {
-    freeBalEl.textContent = `${freeBal < 0 ? '-' : ''}${formatYen(Math.abs(freeBal))}`;
-    freeBalEl.className = `text-2xl font-bold tracking-tight ${freeBal < 0 ? 'text-dustyPinkDark' : 'text-charcoal'}`;
-  }
-  if (freeCarryEl) freeCarryEl.textContent = `前月繰越 ${freeCarry < 0 ? '-' : ''}${formatYen(Math.abs(freeCarry))}`;
-
-  const allocRowsEl = document.getElementById('incomeAllocationRows');
-  let allocSum = 0;
-  if (allocRowsEl) {
-    allocRowsEl.innerHTML = buckets.map(b => {
-      const val = Math.round(Number((plan.allocations && plan.allocations[b]) || 0));
-      allocSum += val;
-      return `
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-medium text-charcoal truncate w-28">${escapeHtml(b)}</span>
-          <input type="number" step="1" value="${val}" onchange="updateIncomeAllocation('${escapeHtml(b).replace(/'/g, "\'")}', this.value)"
-            class="flex-1 bg-ecru/70 border border-borderWarm rounded-xl px-2.5 py-1.5 text-xs text-right text-charcoal focus:outline-none" />
-        </div>
-      `;
-    }).join('');
-  }
-
-  const windSum = (state.incomeWindfalls || []).filter(w => w.month === ym).reduce((s, w) => s + Number(w.amount || 0), 0);
-  const diffEl = document.getElementById('incomeAllocationDiff');
-  if (diffEl) {
-    const diff = ((plan.salary || 0) + windSum) - allocSum;
-    diffEl.textContent = `${formatYen(allocSum)}（未割振 ${diff < 0 ? '-' : ''}${formatYen(Math.abs(diff))}）`;
-    diffEl.className = `font-bold ${diff < 0 ? 'text-dustyPinkDark' : 'text-charcoal'}`;
-  }
-
-  const cardsEl = document.getElementById('incomeBucketCards');
-  let totalBal = 0;
-  if (cardsEl) {
-    cardsEl.innerHTML = buckets.map(b => {
-      const bal = monthBalance[b] || 0;
-      totalBal += bal;
-      const isFree = b === '自由費';
-      const spent = monthSpent[b] || 0;
-      const carry = monthCarryIn[b] || 0;
-      return `
-        <div class="rounded-xl px-3 py-2 border ${isFree ? 'bg-lavenderLight/60 border-lavender/60' : 'bg-ecru/50 border-borderWarm/70'} flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <p class="text-xs font-bold ${isFree ? 'text-lavenderDark' : 'text-charcoal'} truncate">${escapeHtml(b)}</p>
-            <p class="text-[10px] text-warmGray">${b === '貯金' ? '積立枠' : `支出 ${formatYen(spent)}`} ／ 繰越 ${carry < 0 ? '-' : ''}${formatYen(Math.abs(carry))}</p>
-          </div>
-          <span class="text-sm font-bold shrink-0 ${bal < 0 ? 'text-dustyPinkDark' : 'text-charcoal'}">${bal < 0 ? '-' : ''}${formatYen(Math.abs(bal))}</span>
-        </div>
-      `;
-    }).join('');
-  }
-  const totalRemEl = document.getElementById('incomeTotalRemaining');
-  if (totalRemEl) totalRemEl.textContent = `合計 ${totalBal < 0 ? '-' : ''}${formatYen(Math.abs(totalBal))}`;
-
-  const opts = buckets.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
-  const fromSel = document.getElementById('reallocFromSelect');
-  const toSel = document.getElementById('reallocToSelect');
-  const wfSel = document.getElementById('windfallBucketSelect');
-  if (fromSel) fromSel.innerHTML = opts;
-  if (toSel) { toSel.innerHTML = opts; if (buckets.includes('自由費')) toSel.value = '自由費'; }
-  if (wfSel) { wfSel.innerHTML = opts; if (buckets.includes('自由費')) wfSel.value = '自由費'; }
-
-  const reallocListEl = document.getElementById('incomeReallocList');
-  const monthReallocs = (state.incomeReallocations || []).filter(r => r.month === ym);
-  if (reallocListEl) {
-    reallocListEl.innerHTML = monthReallocs.length === 0
-      ? '<p class="text-[10.5px] text-warmGray">この月の振り直し履歴はありません</p>'
-      : monthReallocs.map(r => `
-        <div class="flex items-center justify-between text-[11px] bg-ecru/60 rounded-xl px-2.5 py-1.5">
-          <span class="text-charcoal truncate">${escapeHtml(r.fromBucket)} → ${escapeHtml(r.toBucket)}：${formatYen(r.amount)}</span>
-          <button type="button" onclick="deleteIncomeReallocation('${r.id}')" class="text-warmGray hover:text-dustyPinkDark ml-2 shrink-0">削除</button>
-        </div>
-      `).join('');
-  }
-
-  const wfListEl = document.getElementById('incomeWindfallList');
-  const monthWfs = (state.incomeWindfalls || []).filter(w => w.month === ym);
-  if (wfListEl) {
-    wfListEl.innerHTML = monthWfs.length === 0
-      ? '<p class="text-[10.5px] text-warmGray">この月の臨時収入はありません</p>'
-      : monthWfs.map(w => `
-        <div class="flex items-center justify-between text-[11px] bg-ecru/60 rounded-xl px-2.5 py-1.5">
-          <span class="text-charcoal truncate">${escapeHtml(w.date)} ${escapeHtml(w.bucket)} +${formatYen(w.amount)}${w.memo ? `（${escapeHtml(w.memo)}）` : ''}</span>
-          <button type="button" onclick="deleteIncomeWindfall('${w.id}')" class="text-warmGray hover:text-dustyPinkDark ml-2 shrink-0">削除</button>
-        </div>
-      `).join('');
-  }
-}
