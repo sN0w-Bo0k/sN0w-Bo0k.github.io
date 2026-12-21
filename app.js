@@ -703,6 +703,12 @@ function addExpense(e) {
     return;
   }
 
+  if (typeof isDateLockedForExpense === 'function' && isDateLockedForExpense(dateStr)) {
+    const yStr = String(dateStr).slice(0, 4);
+    showToast(`${yStr}年は一括削除済みの確定年です（追加できません）`);
+    return;
+  }
+
   state.expenses.unshift({
     id: 'e_' + Date.now(),
     amount,
@@ -1492,21 +1498,7 @@ async function deleteAnnualExpenses() {
   state.expenses = state.expenses.filter(item => !(item.date || '').startsWith(yearStr + '-'));
   saveAll();
   renderExpenses();
-  // 収入・残金管理：削除する年末（yearStr-12）時点の残高をスナップショットとして確定退避
-  if (typeof budgetState !== 'undefined' && Array.isArray(budgetState.buckets)) {
-    const lockedYear = (budgetState.snapshots && budgetState.snapshots.lockedUntilYear) || '';
-    if (!lockedYear || yearStr >= lockedYear) {
-      const targetEndYm = `${yearStr}-12`;
-      const newBalances = {};
-      budgetState.buckets.forEach(b => {
-        const c = calcBudgetBalanceForBucket(b, targetEndYm);
-        newBalances[b.id] = c.balance;
-      });
-      budgetState.snapshots = { lockedUntilYear: yearStr, balances: newBalances };
-      saveBudgetData();
-    }
-  }
-  showToast(`${yearStr}年の支出（${items.length}件）を削除しました`);
+  showToast(`${yearStr}年の支出（${items.length}件）を削除・確定しました`);
 }
 
 // ==========================================
@@ -2379,7 +2371,7 @@ function importBackupJson(event) {
           budgetState.months = data.budgetData.months || {};
           budgetState.extraIncomes = Array.isArray(data.budgetData.extraIncomes) ? data.budgetData.extraIncomes : [];
           budgetState.transfers = Array.isArray(data.budgetData.transfers) ? data.budgetData.transfers : [];
-          budgetState.snapshots = (data.budgetData.snapshots && typeof data.budgetData.snapshots === 'object') ? data.budgetData.snapshots : { lockedUntilYear: '', balances: {} };
+          budgetState.snapshots = (data.budgetData.snapshots && typeof data.budgetData.snapshots === 'object') ? data.budgetData.snapshots : { lockedYears: [], byYear: {} };
           saveBudgetData();
         }
         saveAll();
@@ -3456,7 +3448,7 @@ function getDefaultBudgetData() {
     // [{ id, month, fromBucketId, toBucketId, amount, memo }]
     transfers: [],
     // 年次一括削除時に確定退避した残高スナップショット: { lockedUntilYear: '2025', balances: { bucketId: number } }
-    snapshots: { lockedUntilYear: '', balances: {} }
+    snapshots: { lockedYears: [], byYear: {} }
   };
 }
 
@@ -3477,9 +3469,21 @@ function loadBudgetData() {
         ? b.linkedCategories
         : (b.type === 'savings' ? [] : [b.name])
     }));
-    const snap = parsed.snapshots && typeof parsed.snapshots === 'object'
-      ? { lockedUntilYear: String(parsed.snapshots.lockedUntilYear || ''), balances: parsed.snapshots.balances || {} }
-      : { lockedUntilYear: '', balances: {} };
+    let snap = { lockedYears: [], byYear: {} };
+    if (parsed.snapshots && typeof parsed.snapshots === 'object') {
+      if (Array.isArray(parsed.snapshots.lockedYears)) {
+        snap = {
+          lockedYears: Array.from(new Set(parsed.snapshots.lockedYears.map(String))).sort(),
+          byYear: (parsed.snapshots.byYear && typeof parsed.snapshots.byYear === 'object') ? parsed.snapshots.byYear : {}
+        };
+      } else if (parsed.snapshots.lockedUntilYear) {
+        const ly = String(parsed.snapshots.lockedUntilYear);
+        snap = {
+          lockedYears: [ly],
+          byYear: { [ly]: parsed.snapshots.balances || {} }
+        };
+      }
+    }
     budgetState = {
       selectedMonth: getCurrentYearMonth(),
       buckets: normalizedBuckets,
@@ -3554,13 +3558,55 @@ function getBucketLinkedCategories(bucket) {
   return Array.isArray(bucket.linkedCategories) ? bucket.linkedCategories : [bucket.name];
 }
 
-function calcBudgetBalanceForBucket(bucket, targetYm) {
-  const lockedYear = (budgetState.snapshots && budgetState.snapshots.lockedUntilYear) || '';
-  const lockedYmLimit = lockedYear ? `${lockedYear}-12` : '';
-  const snapBalance = (budgetState.snapshots && budgetState.snapshots.balances && Number(budgetState.snapshots.balances[bucket.id])) || 0;
+function getLockedBudgetYears() {
+  if (!budgetState.snapshots || !Array.isArray(budgetState.snapshots.lockedYears)) return [];
+  return Array.from(new Set(budgetState.snapshots.lockedYears.map(String))).sort();
+}
 
-  const months = getAllBudgetMonthsUpTo(targetYm).filter(ym => !lockedYmLimit || ym > lockedYmLimit);
-  let carry = lockedYmLimit ? snapBalance : 0;
+function getLatestLockedYear() {
+  const yrs = getLockedBudgetYears();
+  return yrs.length > 0 ? yrs[yrs.length - 1] : '';
+}
+
+function isYearLocked(yearStr) {
+  if (!yearStr) return false;
+  return getLockedBudgetYears().includes(String(yearStr));
+}
+
+function isDateLockedForExpense(dateStr) {
+  if (!dateStr) return false;
+  const y = String(dateStr).slice(0, 4);
+  return isYearLocked(y);
+}
+
+function unlockBudgetYearLock(yearStr) {
+  const yrs = getLockedBudgetYears();
+  if (!yrs.includes(String(yearStr))) return;
+  const ok = confirm(
+    `${yearStr}年の確定ロックを解除しますか？\n\n` +
+    `※削除済みの過去データがない状態で再計算されるため、繰越残高が変わる可能性があります。`
+  );
+  if (!ok) return;
+  budgetState.snapshots.lockedYears = yrs.filter(y => y !== String(yearStr));
+  if (budgetState.snapshots.byYear && budgetState.snapshots.byYear[yearStr]) {
+    delete budgetState.snapshots.byYear[yearStr];
+  }
+  saveBudgetData();
+  renderBudget();
+  showToast(`${yearStr}年の確定ロックを解除しました`);
+}
+
+function calcBudgetBalanceForBucket(bucket, targetYm) {
+  const lockedYear = getLatestLockedYear();
+  const lockedYmLimit = lockedYear ? `${lockedYear}-12` : '';
+  const byYear = (budgetState.snapshots && budgetState.snapshots.byYear) || {};
+  const snapMap = (lockedYear && byYear[lockedYear]) ? byYear[lockedYear] : {};
+  const snapBalance = Number(snapMap[bucket.id]) || 0;
+
+  // targetYm が確定済み年以前の場合、その年以前のスナップショットがなければそのまま計算
+  const useSnap = Boolean(lockedYmLimit && targetYm > lockedYmLimit);
+  const months = getAllBudgetMonthsUpTo(targetYm).filter(ym => !useSnap || ym > lockedYmLimit);
+  let carry = useSnap ? snapBalance : 0;
   let currentAlloc = 0;
   let currentExtra = 0;
   let currentTransferIn = 0;
@@ -3885,6 +3931,32 @@ function renderBudget() {
   const eiBucket = document.getElementById('extraIncomeBucket');
   if (eiBucket) {
     eiBucket.innerHTML = budgetState.buckets.map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join('');
+  }
+
+  // 確定済み年（ロック）ステータスバナー
+  const lockedBanner = document.getElementById('budgetLockedYearsBanner');
+  if (lockedBanner) {
+    const yrs = getLockedBudgetYears();
+    if (yrs.length === 0) {
+      lockedBanner.classList.add('hidden');
+      lockedBanner.innerHTML = '';
+    } else {
+      lockedBanner.classList.remove('hidden');
+      lockedBanner.innerHTML = `
+        <div class="bg-ecru/90 border border-borderWarm rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[11px] font-bold text-charcoal flex items-center gap-1">
+              <i data-lucide="lock" class="w-3.5 h-3.5 text-lavenderDark shrink-0"></i>
+              <span>確定済み年：${yrs.map(y => `${escapeHtml(y)}年`).join('・')}</span>
+            </p>
+            <p class="text-[10px] text-warmGray mt-0.5">一括削除済みの年は残高固定・支出入力ブロック中です</p>
+          </div>
+          <button type="button" onclick="unlockBudgetYearLock('${yrs[yrs.length - 1]}')" class="text-[10.5px] font-bold text-dustyPinkDark bg-white border border-dustyPink/40 px-2.5 py-1.5 rounded-xl shrink-0 active:scale-95 transition">
+            ${escapeHtml(yrs[yrs.length - 1])}年を解除
+          </button>
+        </div>
+      `;
+    }
   }
 
   // 全体の残金（貯金は分けて表示）
