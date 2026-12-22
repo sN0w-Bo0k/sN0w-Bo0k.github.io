@@ -2264,11 +2264,14 @@ function closeGuideModal() {
 }
 
 async function clearAllDataToStart() {
-  const ok = await askConfirm('現在のタスク・支出記録・買い物リスト・Webクリップをすべて消去して空の状態にしますか？');
+  const ok = await askConfirm('現在のタスク・支出記録・固定費・買い物リスト・カード払い・収入/残金・Webクリップをすべて消去して、真っ新な状態にリセットしますか？');
   if (!ok) return;
 
   state.tasks = [];
   state.expenses = [];
+  state.fixedExpenses = [];
+  state.fixedExpenseAppliedMonths = {};
+  state.expenseMonthMemos = {};
   state.expenseCategories = ['食費', '日用品', 'カフェ・外食', '交通費', '趣味・買い物', 'その他', UNCATEGORIZED_EXPENSE_CAT];
   state.selectedExpenseCategoryForNew = state.expenseCategories[0];
   state.expenseFilterCategory = 'all';
@@ -2276,27 +2279,36 @@ async function clearAllDataToStart() {
   state.shopping = [];
   state.shops = ['スーパー', 'ドラッグストア', '100均'];
   state.shoppingFilter = 'all';
-        state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
-        state.cardUnpaid = Math.max(0, Number(data.cardUnpaid || 0));
-        state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
-        state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
-        state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
+  state.shoppingMemo = '';
+  state.cardUnpaid = 0;
+  state.cardItems = [];
+  state.cardHistory = [];
+  state.cardPresets = [];
   state.selectedShopForNew = '';
   state.clips = [];
   state.clipFolders = [];
   state.selectedClipFolderId = 'all';
+
+  if (typeof getDefaultBudgetData === 'function') {
+    budgetState = getDefaultBudgetData();
+  }
+  if (typeof BUDGET_STORAGE_KEY !== 'undefined') {
+    localStorage.removeItem(BUDGET_STORAGE_KEY);
+  }
+
   saveAll();
   localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
 
-  renderTasks();
-  renderExpenses();
-  renderShopping();
-  renderClipFolders();
-  renderClips();
+  if (typeof renderTasks === 'function') renderTasks();
+  if (typeof renderExpenses === 'function') renderExpenses();
+  if (typeof renderShopping === 'function') renderShopping();
+  if (typeof renderCards === 'function') renderCards();
+  if (typeof renderBudget === 'function') renderBudget();
+  if (typeof renderClipFolders === 'function') renderClipFolders();
+  if (typeof renderClips === 'function') renderClips();
   closeGuideModal();
   showToast('すべてのデータを消去しました');
 }
-
 function exportBackupJson() {
   const backupData = {
     app: 'YuruTool',
