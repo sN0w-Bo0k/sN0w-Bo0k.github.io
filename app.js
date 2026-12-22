@@ -1498,7 +1498,7 @@ async function deleteAnnualExpenses() {
   state.expenses = state.expenses.filter(item => !(item.date || '').startsWith(yearStr + '-'));
   saveAll();
   renderExpenses();
-  showToast(`${yearStr}年の支出（${items.length}件）を削除・確定しました`);
+  showToast(`${yearStr}年の支出（${items.length}件）を削除しました`);
 }
 
 // ==========================================
@@ -2315,7 +2315,7 @@ function exportBackupJson() {
     cardItems: state.cardItems,
     cardHistory: state.cardHistory,
     cardPresets: state.cardPresets,
-    budgetData: { buckets: budgetState.buckets, months: budgetState.months, extraIncomes: budgetState.extraIncomes, transfers: budgetState.transfers, snapshots: budgetState.snapshots },
+    budgetData: { buckets: budgetState.buckets, months: budgetState.months, extraIncomes: budgetState.extraIncomes, transfers: budgetState.transfers, yearCarryover: budgetState.yearCarryover },
     clipFolders: state.clipFolders,
     clips: state.clips
   };
@@ -2371,7 +2371,7 @@ function importBackupJson(event) {
           budgetState.months = data.budgetData.months || {};
           budgetState.extraIncomes = Array.isArray(data.budgetData.extraIncomes) ? data.budgetData.extraIncomes : [];
           budgetState.transfers = Array.isArray(data.budgetData.transfers) ? data.budgetData.transfers : [];
-          budgetState.snapshots = (data.budgetData.snapshots && typeof data.budgetData.snapshots === 'object') ? data.budgetData.snapshots : { lockedYears: [], byYear: {} };
+          budgetState.yearCarryover = (data.budgetData.yearCarryover && typeof data.budgetData.yearCarryover === 'object') ? data.budgetData.yearCarryover : { carryoverIn: {}, lockedYears: [] };
           saveBudgetData();
         }
         saveAll();
@@ -3447,8 +3447,10 @@ function getDefaultBudgetData() {
     extraIncomes: [],
     // [{ id, month, fromBucketId, toBucketId, amount, memo }]
     transfers: [],
-    // 年次一括削除時に確定退避した残高スナップショット: { lockedUntilYear: '2025', balances: { bucketId: number } }
-    snapshots: { lockedYears: [], byYear: {} }
+    // 翌年1月への確定繰越データ:
+    // carryoverIn: { '2026': { sourceYear: '2025', balances: { bucketId: amount }, includeDeficit: true, appliedAt: '...' } }
+    // lockedYears: ['2025'] (確定繰越済みのため支出追加・削除をロックする年)
+    yearCarryover: { carryoverIn: {}, lockedYears: [] }
   };
 }
 
@@ -3469,28 +3471,20 @@ function loadBudgetData() {
         ? b.linkedCategories
         : (b.type === 'savings' ? [] : [b.name])
     }));
-    let snap = { lockedYears: [], byYear: {} };
-    if (parsed.snapshots && typeof parsed.snapshots === 'object') {
-      if (Array.isArray(parsed.snapshots.lockedYears)) {
-        snap = {
-          lockedYears: Array.from(new Set(parsed.snapshots.lockedYears.map(String))).sort(),
-          byYear: (parsed.snapshots.byYear && typeof parsed.snapshots.byYear === 'object') ? parsed.snapshots.byYear : {}
-        };
-      } else if (parsed.snapshots.lockedUntilYear) {
-        const ly = String(parsed.snapshots.lockedUntilYear);
-        snap = {
-          lockedYears: [ly],
-          byYear: { [ly]: parsed.snapshots.balances || {} }
-        };
-      }
-    }
+    const yc = (parsed.yearCarryover && typeof parsed.yearCarryover === 'object')
+      ? {
+          carryoverIn: (parsed.yearCarryover.carryoverIn && typeof parsed.yearCarryover.carryoverIn === 'object') ? parsed.yearCarryover.carryoverIn : {},
+          lockedYears: Array.isArray(parsed.yearCarryover.lockedYears) ? Array.from(new Set(parsed.yearCarryover.lockedYears.map(String))).sort() : []
+        }
+      : { carryoverIn: {}, lockedYears: [] };
+
     budgetState = {
       selectedMonth: getCurrentYearMonth(),
       buckets: normalizedBuckets,
       months: (parsed.months && typeof parsed.months === 'object') ? parsed.months : {},
       extraIncomes: Array.isArray(parsed.extraIncomes) ? parsed.extraIncomes : [],
       transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
-      snapshots: snap
+      yearCarryover: yc
     };
   } catch (e) {
     budgetState = getDefaultBudgetData();
@@ -3504,7 +3498,7 @@ function saveBudgetData() {
       months: budgetState.months,
       extraIncomes: budgetState.extraIncomes,
       transfers: budgetState.transfers,
-      snapshots: budgetState.snapshots
+      yearCarryover: budgetState.yearCarryover
     }));
   } catch (e) {
     showToast('保存容量がいっぱいかもしれません');
@@ -3559,13 +3553,8 @@ function getBucketLinkedCategories(bucket) {
 }
 
 function getLockedBudgetYears() {
-  if (!budgetState.snapshots || !Array.isArray(budgetState.snapshots.lockedYears)) return [];
-  return Array.from(new Set(budgetState.snapshots.lockedYears.map(String))).sort();
-}
-
-function getLatestLockedYear() {
-  const yrs = getLockedBudgetYears();
-  return yrs.length > 0 ? yrs[yrs.length - 1] : '';
+  if (!budgetState.yearCarryover || !Array.isArray(budgetState.yearCarryover.lockedYears)) return [];
+  return Array.from(new Set(budgetState.yearCarryover.lockedYears.map(String))).sort();
 }
 
 function isYearLocked(yearStr) {
@@ -3575,47 +3564,28 @@ function isYearLocked(yearStr) {
 
 function isDateLockedForExpense(dateStr) {
   if (!dateStr) return false;
-  const y = String(dateStr).slice(0, 4);
-  return isYearLocked(y);
-}
-
-function unlockBudgetYearLock(yearStr) {
-  const yrs = getLockedBudgetYears();
-  if (!yrs.includes(String(yearStr))) return;
-  const ok = confirm(
-    `${yearStr}年の確定ロックを解除しますか？\n\n` +
-    `※削除済みの過去データがない状態で再計算されるため、繰越残高が変わる可能性があります。`
-  );
-  if (!ok) return;
-  budgetState.snapshots.lockedYears = yrs.filter(y => y !== String(yearStr));
-  if (budgetState.snapshots.byYear && budgetState.snapshots.byYear[yearStr]) {
-    delete budgetState.snapshots.byYear[yearStr];
-  }
-  saveBudgetData();
-  renderBudget();
-  showToast(`${yearStr}年の確定ロックを解除しました`);
+  return isYearLocked(String(dateStr).slice(0, 4));
 }
 
 function calcBudgetBalanceForBucket(bucket, targetYm) {
-  const lockedYear = getLatestLockedYear();
-  const lockedYmLimit = lockedYear ? `${lockedYear}-12` : '';
-  const byYear = (budgetState.snapshots && budgetState.snapshots.byYear) || {};
-  const snapMap = (lockedYear && byYear[lockedYear]) ? byYear[lockedYear] : {};
-  const snapBalance = Number(snapMap[bucket.id]) || 0;
+  const yearStr = String(targetYm).slice(0, 4);
+  const targetMonthNum = Number(String(targetYm).slice(5, 7)) || 1;
+  const linkedCats = getBucketLinkedCategories(bucket);
 
-  // targetYm が確定済み年以前の場合、その年以前のスナップショットがなければそのまま計算
-  const useSnap = Boolean(lockedYmLimit && targetYm > lockedYmLimit);
-  const months = getAllBudgetMonthsUpTo(targetYm).filter(ym => !useSnap || ym > lockedYmLimit);
-  let carry = useSnap ? snapBalance : 0;
+  // 同一年内の 1月〜targetMonth だけを対象に自動繰越計算
+  const carryoverObj = (budgetState.yearCarryover && budgetState.yearCarryover.carryoverIn)
+    ? budgetState.yearCarryover.carryoverIn[yearStr]
+    : null;
+  let carry = (carryoverObj && carryoverObj.balances && Number(carryoverObj.balances[bucket.id])) || 0;
+
   let currentAlloc = 0;
   let currentExtra = 0;
   let currentTransferIn = 0;
   let currentTransferOut = 0;
   let currentSpent = 0;
 
-  const linkedCats = getBucketLinkedCategories(bucket);
-
-  months.forEach(ym => {
+  for (let m = 1; m <= targetMonthNum; m++) {
+    const ym = `${yearStr}-${String(m).padStart(2, '0')}`;
     const mObj = budgetState.months[ym];
     const alloc = (mObj && mObj.allocations && Number(mObj.allocations[bucket.id])) || 0;
     const extra = budgetState.extraIncomes
@@ -3635,7 +3605,7 @@ function calcBudgetBalanceForBucket(bucket, targetYm) {
         .reduce((s, ex) => s + (Number(ex.amount) || 0), 0);
     }
 
-    if (ym < targetYm) {
+    if (m < targetMonthNum) {
       carry += (alloc + extra + tIn - tOut - spent);
     } else {
       currentAlloc = alloc;
@@ -3644,10 +3614,60 @@ function calcBudgetBalanceForBucket(bucket, targetYm) {
       currentTransferOut = tOut;
       currentSpent = spent;
     }
-  });
+  }
 
   const balance = carry + currentAlloc + currentExtra + currentTransferIn - currentTransferOut - currentSpent;
   return { carry, currentAlloc, currentExtra, currentTransferIn, currentTransferOut, currentSpent, balance };
+}
+
+function applyYearCarryover(targetYearStr) {
+  const prevYear = String(Number(targetYearStr) - 1);
+  if (!budgetState.yearCarryover) budgetState.yearCarryover = { carryoverIn: {}, lockedYears: [] };
+  if (budgetState.yearCarryover.carryoverIn[targetYearStr]) {
+    showToast(`${prevYear}年分はすでに${targetYearStr}年へ繰越済みです`);
+    return;
+  }
+
+  // 赤字（マイナス）も引き継ぐか選択
+  const includeDeficit = confirm(
+    `${prevYear}年12月末の残高を、${targetYearStr}年1月へ確定繰越します。\n\n` +
+    `・OK：赤字（マイナス）もそのまま引き継ぐ\n` +
+    `・キャンセル：今回は中止する`
+  );
+  if (!includeDeficit) return;
+
+  const balances = {};
+  budgetState.buckets.forEach(b => {
+    const c = calcBudgetBalanceForBucket(b, `${prevYear}-12`);
+    balances[b.id] = c.balance;
+  });
+
+  budgetState.yearCarryover.carryoverIn[targetYearStr] = {
+    sourceYear: prevYear,
+    balances,
+    includeDeficit: true,
+    appliedAt: new Date().toISOString().slice(0, 10)
+  };
+  if (!budgetState.yearCarryover.lockedYears.includes(prevYear)) {
+    budgetState.yearCarryover.lockedYears.push(prevYear);
+    budgetState.yearCarryover.lockedYears.sort();
+  }
+  saveBudgetData();
+  renderBudget();
+  showToast(`${prevYear}年分を${targetYearStr}年1月へ確定繰越しました`);
+}
+
+function unlockBudgetYearLock(yearStr) {
+  const nextYear = String(Number(yearStr) + 1);
+  const ok = confirm(
+    `${yearStr}年の確定ロックを解除しますか？\n\n` +
+    `※解除すると${yearStr}年の支出を編集・追加できるようになります（${nextYear}年1月へ繰越済みの金額は自動で変わりません）。`
+  );
+  if (!ok) return;
+  budgetState.yearCarryover.lockedYears = getLockedBudgetYears().filter(y => y !== String(yearStr));
+  saveBudgetData();
+  renderBudget();
+  showToast(`${yearStr}年の確定ロックを解除しました`);
 }
 
 function saveBudgetIncome(e) {
@@ -3933,26 +3953,47 @@ function renderBudget() {
     eiBucket.innerHTML = budgetState.buckets.map(b => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join('');
   }
 
-  // 確定済み年（ロック）ステータスバナー
+  // 前年からの確定繰越＆ロックステータスバナー
   const lockedBanner = document.getElementById('budgetLockedYearsBanner');
   if (lockedBanner) {
-    const yrs = getLockedBudgetYears();
-    if (yrs.length === 0) {
-      lockedBanner.classList.add('hidden');
-      lockedBanner.innerHTML = '';
+    const viewYear = String(ym).slice(0, 4);
+    const prevYear = String(Number(viewYear) - 1);
+    const carried = (budgetState.yearCarryover && budgetState.yearCarryover.carryoverIn)
+      ? budgetState.yearCarryover.carryoverIn[viewYear]
+      : null;
+    const isPrevLocked = isYearLocked(prevYear);
+
+    if (carried) {
+      lockedBanner.classList.remove('hidden');
+      lockedBanner.innerHTML = `
+        <div class="bg-sageLight/60 border border-sage/30 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[11px] font-bold text-sageDark flex items-center gap-1">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5 shrink-0"></i>
+              <span>${escapeHtml(prevYear)}年分 → ${escapeHtml(viewYear)}年1月 確定繰越済み</span>
+            </p>
+            <p class="text-[10px] text-warmGray mt-0.5">${isPrevLocked ? `${escapeHtml(prevYear)}年の支出入力はロック中です` : `${escapeHtml(prevYear)}年のロックは解除済みです`}</p>
+          </div>
+          ${isPrevLocked ? `
+            <button type="button" onclick="unlockBudgetYearLock('${prevYear}')" class="text-[10.5px] font-bold text-dustyPinkDark bg-white border border-dustyPink/40 px-2.5 py-1.5 rounded-xl shrink-0 active:scale-95 transition">
+              ロック解除
+            </button>
+          ` : ''}
+        </div>
+      `;
     } else {
       lockedBanner.classList.remove('hidden');
       lockedBanner.innerHTML = `
         <div class="bg-ecru/90 border border-borderWarm rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <p class="text-[11px] font-bold text-charcoal flex items-center gap-1">
-              <i data-lucide="lock" class="w-3.5 h-3.5 text-lavenderDark shrink-0"></i>
-              <span>確定済み年：${yrs.map(y => `${escapeHtml(y)}年`).join('・')}</span>
+              <i data-lucide="calendar-check" class="w-3.5 h-3.5 text-lavenderDark shrink-0"></i>
+              <span>${escapeHtml(prevYear)}年分の確定繰越</span>
             </p>
-            <p class="text-[10px] text-warmGray mt-0.5">一括削除済みの年は残高固定・支出入力ブロック中です</p>
+            <p class="text-[10px] text-warmGray mt-0.5">PDFで確認後、ボタンを押すと${escapeHtml(viewYear)}年1月へ引き継いで${escapeHtml(prevYear)}年をロックします</p>
           </div>
-          <button type="button" onclick="unlockBudgetYearLock('${yrs[yrs.length - 1]}')" class="text-[10.5px] font-bold text-dustyPinkDark bg-white border border-dustyPink/40 px-2.5 py-1.5 rounded-xl shrink-0 active:scale-95 transition">
-            ${escapeHtml(yrs[yrs.length - 1])}年を解除
+          <button type="button" onclick="applyYearCarryover('${viewYear}')" class="text-[10.5px] font-bold text-white bg-lavenderDark px-3 py-1.5 rounded-xl shrink-0 active:scale-95 transition">
+            確定繰越
           </button>
         </div>
       `;
