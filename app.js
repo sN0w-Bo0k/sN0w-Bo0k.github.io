@@ -899,8 +899,6 @@ function renderExpenses() {
   filterBar.innerHTML = fHtml;
 
   // 登録済みカスタムカテゴリー選択時のみ「カテゴリーを削除」バーを表示
-  const manageBar = document.getElementById('expenseCategoryManageBar');
-
 
   // 明細一覧描画
   const filteredItems = state.expenseFilterCategory === 'all'
@@ -1598,7 +1596,6 @@ async function deleteCurrentShop() {
   state.shops = state.shops.filter(s => s !== shopName);
   if (state.selectedShopForNew === shopName) state.selectedShopForNew = '';
   state.shoppingFilter = 'all';
-
   saveAll();
   renderShopSelectPills();
   renderShopping();
@@ -1645,7 +1642,6 @@ async function clearCheckedShopping() {
 function renderShopFilterBar() {
   const bar = document.getElementById('shopFilterBar');
   const optionsBar = document.getElementById('shopFilterOptionsBar');
-  const deleteShopBtn = document.getElementById('deleteShopBtn');
   const toggleEl = document.getElementById('includeAnywhereToggle');
 
   if (!bar) return;
@@ -1784,9 +1780,6 @@ function selectClipFolder(folderId) {
 
 function renderClipFolders() {
   const bar = document.getElementById('clipFolderBar');
-  const manageBar = document.getElementById('folderManageBar');
-  const currentLabel = document.getElementById('currentFolderLabel');
-
   const allCount = state.clips.length;
   const uncategorizedCount = state.clips.filter(c => !c.folderId || !state.clipFolders.some(f => f.id === c.folderId)).length;
 
@@ -2365,6 +2358,11 @@ function importBackupJson(event) {
           checked: !!item.checked
         }));
         state.shoppingFilter = 'all';
+        state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
+        state.cardUnpaid = Math.max(0, Number(data.cardUnpaid || 0));
+        state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
+        state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
+        state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
         state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
@@ -2380,6 +2378,8 @@ function importBackupJson(event) {
         renderTasks();
         renderExpenses();
         renderShopping();
+        renderCards();
+        renderBudget();
         renderClipFolders();
         renderClips();
         closeGuideModal();
@@ -3382,13 +3382,12 @@ window.addEventListener('DOMContentLoaded', () => {
 
     bindResize('monthMemoResizeHandle', 'expenseMonthMemoInput');
     bindResize('shoppingMemoResizeHandle', 'shoppingMemoInput');
-    return;
   });
 })();
 
 
 // ==========================================
-// 収入・残金管理機能 (v40)
+// 収入・残金管理機能 (v35)
 // ==========================================
 const BUDGET_STORAGE_KEY = 'yuru_tool_budget_v1';
 
@@ -3580,7 +3579,7 @@ function calcBudgetBalanceForBucket(bucket, targetYm) {
   return { carry, currentAlloc, currentExtra, currentTransferIn, currentTransferOut, currentSpent, balance };
 }
 
-function applyYearCarryover(targetYearStr) {
+async function applyYearCarryover(targetYearStr) {
   const prevYear = String(Number(targetYearStr) - 1);
   if (!budgetState.yearCarryover) budgetState.yearCarryover = { carryoverIn: {}, lockedYears: [] };
   if (budgetState.yearCarryover.carryoverIn[targetYearStr]) {
@@ -3588,11 +3587,8 @@ function applyYearCarryover(targetYearStr) {
     return;
   }
 
-  // 赤字（マイナス）も引き継ぐか選択
-  const includeDeficit = confirm(
-    `${prevYear}年12月末の残高を、${targetYearStr}年1月へ確定繰越します。\n\n` +
-    `・OK：赤字（マイナス）もそのまま引き継ぐ\n` +
-    `・キャンセル：今回は中止する`
+  const includeDeficit = await askConfirm(
+    `${prevYear}年12月末の残高（赤字含む）を、${targetYearStr}年1月へ確定繰越しますか？`
   );
   if (!includeDeficit) return;
 
@@ -3617,11 +3613,10 @@ function applyYearCarryover(targetYearStr) {
   showToast(`${prevYear}年分を${targetYearStr}年1月へ確定繰越しました`);
 }
 
-function unlockBudgetYearLock(yearStr) {
+async function unlockBudgetYearLock(yearStr) {
   const nextYear = String(Number(yearStr) + 1);
-  const ok = confirm(
-    `${yearStr}年の確定ロックを解除しますか？\n\n` +
-    `※解除すると${yearStr}年の支出を編集・追加できるようになります（${nextYear}年1月へ繰越済みの金額は自動で変わりません）。`
+  const ok = await askConfirm(
+    `${yearStr}年の確定ロックを解除しますか？（${nextYear}年1月へ繰越済みの金額は自動で変わりません）`
   );
   if (!ok) return;
   budgetState.yearCarryover.lockedYears = getLockedBudgetYears().filter(y => y !== String(yearStr));

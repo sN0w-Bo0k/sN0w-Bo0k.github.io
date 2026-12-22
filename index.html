@@ -332,6 +332,25 @@
       <!-- ==========================================
            TAB 4: Webクリップ (URL + メモ + フォルダ分け + 手動サムネイル)
       =========================================== -->
+
+<section id="view-clips" class="hidden space-y-4">
+        <div class="flex items-center gap-2 w-full">
+          <div class="relative flex-1 min-w-0">
+            <i data-lucide="search" class="w-4 h-4 text-warmGray absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input type="text" id="clipSearchInput" oninput="renderClips()" placeholder="タイトル・URL・メモを検索..." class="w-full bg-white border border-borderWarm/80 rounded-2xl pl-9 pr-3 py-2.5 text-sm placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-dustyBlue/60 shadow-soft" />
+          </div>
+          <button type="button" onclick="openClipEditor()" class="shrink-0 whitespace-nowrap bg-dustyBlueDark hover:opacity-90 text-white rounded-2xl px-3.5 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1 shadow-soft">
+            <i data-lucide="bookmark-plus" class="w-4 h-4"></i> クリップ
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" id="clipFolderBar"></div>
+
+        
+
+        <div id="clipsList" class="space-y-3 pb-4"></div>
+      </section>
+
       
       <!-- ===========================================
            TAB 4: カード払い（未払い金額・支払い済み入力・確認用一覧・直近20件取消）
@@ -427,24 +446,6 @@
           <p class="text-[10.5px] text-warmGray">※ここで項目を削除しても、上の「未払い金額」は変わりません。</p>
           <div id="cardItemsList" class="space-y-2"></div>
         </div>
-      </section>
-
-<section id="view-clips" class="hidden space-y-4">
-        <div class="flex items-center gap-2 w-full">
-          <div class="relative flex-1 min-w-0">
-            <i data-lucide="search" class="w-4 h-4 text-warmGray absolute left-3 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="clipSearchInput" oninput="renderClips()" placeholder="タイトル・URL・メモを検索..." class="w-full bg-white border border-borderWarm/80 rounded-2xl pl-9 pr-3 py-2.5 text-sm placeholder-warmGray/70 focus:outline-none focus:ring-2 focus:ring-dustyBlue/60 shadow-soft" />
-          </div>
-          <button type="button" onclick="openClipEditor()" class="shrink-0 whitespace-nowrap bg-dustyBlueDark hover:opacity-90 text-white rounded-2xl px-3.5 py-2.5 text-xs font-bold active:scale-95 transition flex items-center gap-1 shadow-soft">
-            <i data-lucide="bookmark-plus" class="w-4 h-4"></i> クリップ
-          </button>
-        </div>
-
-        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" id="clipFolderBar"></div>
-
-        
-
-        <div id="clipsList" class="space-y-3 pb-4"></div>
       </section>
 
       <!-- ===== 画面6: 収入・残金管理 ===== -->

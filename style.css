@@ -105,6 +105,8 @@ input[type="date"]::-webkit-date-and-time-value {
   #clipModal,
   #folderModal,
   #shopTagModal,
+  #budgetBucketManageModal,
+  #budgetTransferModal,
   .no-print {
     display: none !important;
   }
