@@ -1598,11 +1598,6 @@ async function deleteCurrentShop() {
   state.shops = state.shops.filter(s => s !== shopName);
   if (state.selectedShopForNew === shopName) state.selectedShopForNew = '';
   state.shoppingFilter = 'all';
-        state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
-        state.cardUnpaid = Math.max(0, Number(data.cardUnpaid || 0));
-        state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
-        state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
-        state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
 
   saveAll();
   renderShopSelectPills();
@@ -2370,11 +2365,6 @@ function importBackupJson(event) {
           checked: !!item.checked
         }));
         state.shoppingFilter = 'all';
-        state.shoppingMemo = typeof data.shoppingMemo === 'string' ? data.shoppingMemo : '';
-        state.cardUnpaid = Math.max(0, Number(data.cardUnpaid || 0));
-        state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
-        state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
-        state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
         state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
@@ -3393,54 +3383,12 @@ window.addEventListener('DOMContentLoaded', () => {
     bindResize('monthMemoResizeHandle', 'expenseMonthMemoInput');
     bindResize('shoppingMemoResizeHandle', 'shoppingMemoInput');
     return;
-    const _unused = null;
-
-    let startY = 0;
-    let startHeight = 0;
-    let dragging = false;
-
-    const minHeight = 58;
-    const maxHeight = 360;
-
-    function onPointerMove(e) {
-      if (!dragging) return;
-      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-      const nextHeight = Math.min(maxHeight, Math.max(minHeight, startHeight + (clientY - startY)));
-      textarea.style.height = nextHeight + 'px';
-      if (e.cancelable) e.preventDefault();
-    }
-
-    function stopDrag() {
-      if (!dragging) return;
-      dragging = false;
-      document.removeEventListener('mousemove', onPointerMove);
-      document.removeEventListener('mouseup', stopDrag);
-      document.removeEventListener('touchmove', onPointerMove);
-      document.removeEventListener('touchend', stopDrag);
-    }
-
-    handle.addEventListener('mousedown', (e) => {
-      dragging = true;
-      startY = e.clientY;
-      startHeight = textarea.getBoundingClientRect().height;
-      document.addEventListener('mousemove', onPointerMove);
-      document.addEventListener('mouseup', stopDrag);
-    });
-
-    handle.addEventListener('touchstart', (e) => {
-      if (!e.touches || e.touches.length === 0) return;
-      dragging = true;
-      startY = e.touches[0].clientY;
-      startHeight = textarea.getBoundingClientRect().height;
-      document.addEventListener('touchmove', onPointerMove, { passive: false });
-      document.addEventListener('touchend', stopDrag);
-    }, { passive: true });
   });
 })();
 
 
 // ==========================================
-// 収入・残金管理機能 (v35)
+// 収入・残金管理機能 (v40)
 // ==========================================
 const BUDGET_STORAGE_KEY = 'yuru_tool_budget_v1';
 
