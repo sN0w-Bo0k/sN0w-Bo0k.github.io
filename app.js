@@ -91,11 +91,13 @@ function migrateKusumiStorageToYuruTool() {
   ];
 
   migrations.forEach(([oldKey, newKey]) => {
-    if (localStorage.getItem(newKey) === null) {
-      const oldVal = localStorage.getItem(oldKey);
-      if (oldVal !== null) {
-        localStorage.setItem(newKey, oldVal);
-      }
+    const oldVal = localStorage.getItem(oldKey);
+    if (localStorage.getItem(newKey) === null && oldVal !== null) {
+      localStorage.setItem(newKey, oldVal);
+    }
+    // 新キーにデータが入っていることを確認してから、古いキーを削除
+    if (localStorage.getItem(newKey) !== null && oldVal !== null) {
+      localStorage.removeItem(oldKey);
     }
   });
 }
