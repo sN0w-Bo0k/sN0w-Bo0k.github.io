@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yuru-tool-cache-v40';
+const CACHE_NAME = 'yuru-tool-cache-v41';
 const ASSETS = [
   './',
   './index.html',
