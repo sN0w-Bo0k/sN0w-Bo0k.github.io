@@ -781,6 +781,19 @@ function saveEditedExpense(e) {
 
   const idx = state.expenses.findIndex(x => x.id === id);
   if (idx !== -1) {
+    const prevDate = state.expenses[idx].date || '';
+    if (typeof isDateLockedForExpense === 'function') {
+      if (isDateLockedForExpense(prevDate)) {
+        const yStr = String(prevDate).slice(0, 4);
+        showToast(`${yStr}年は確定繰越済みでロック中です（編集できません）`);
+        return;
+      }
+      if (isDateLockedForExpense(dateStr)) {
+        const yStr = String(dateStr).slice(0, 4);
+        showToast(`${yStr}年は確定繰越済みでロック中です（この年には移動できません）`);
+        return;
+      }
+    }
     state.expenses[idx] = {
       ...state.expenses[idx],
       amount,
@@ -802,6 +815,12 @@ function saveEditedExpense(e) {
 async function deleteCurrentExpense() {
   const id = document.getElementById('editExpenseId').value;
   if (!id) return;
+  const targetItem = state.expenses.find(x => x.id === id);
+  if (targetItem && typeof isDateLockedForExpense === 'function' && isDateLockedForExpense(targetItem.date)) {
+    const yStr = String(targetItem.date).slice(0, 4);
+    showToast(`${yStr}年は確定繰越済みでロック中です（削除できません）`);
+    return;
+  }
   const ok = await askConfirm('この支出記録を削除しますか？');
   if (!ok) return;
 
@@ -967,6 +986,10 @@ function renderFixedExpensesStatus() {
 
   const count = state.fixedExpenses.length;
   const ym = state.selectedExpenseMonth;
+  if (typeof isYearLocked === 'function' && isYearLocked(ym.slice(0, 4))) {
+    showToast(`${ym.slice(0, 4)}年は確定繰越済みでロック中です（固定費を反映できません）`);
+    return;
+  }
   const alreadyApplied = !!state.fixedExpenseAppliedMonths[ym];
 
   if (count === 0) {
@@ -1331,6 +1354,10 @@ function openAnnualReportModal() {
     return;
   }
 
+  if (typeof isYearLocked === 'function' && isYearLocked(yearStr)) {
+    showToast(`${yearStr}年は確定繰越済みでロック中です（削除する前にロックを解除してください）`);
+    return;
+  }
   const items = getExpensesForYear(yearStr);
   if (items.length === 0) {
     showToast(`${yearStr}年の記録はありません`);
@@ -2272,6 +2299,7 @@ async function clearAllDataToStart() {
   state.cardItems = [];
   state.cardHistory = [];
   state.cardPresets = [];
+  state.selectedCardItemIds = new Set();
   state.selectedShopForNew = '';
   state.clips = [];
   state.clipFolders = [];
@@ -2279,12 +2307,15 @@ async function clearAllDataToStart() {
 
   if (typeof getDefaultBudgetData === 'function') {
     budgetState = getDefaultBudgetData();
+    budgetState.selectedMonth = getCurrentYearMonth();
   }
-  if (typeof BUDGET_STORAGE_KEY !== 'undefined') {
-    localStorage.removeItem(BUDGET_STORAGE_KEY);
-  }
+  const extraDateEl = document.getElementById('extraIncomeDate');
+  if (extraDateEl) extraDateEl.value = '';
 
   saveAll();
+  if (typeof saveBudgetData === 'function') {
+    saveBudgetData();
+  }
   localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
 
   if (typeof renderTasks === 'function') renderTasks();
@@ -2363,15 +2394,28 @@ function importBackupJson(event) {
         state.cardItems = Array.isArray(data.cardItems) ? data.cardItems : [];
         state.cardHistory = Array.isArray(data.cardHistory) ? data.cardHistory.slice(0, 20) : [];
         state.cardPresets = Array.isArray(data.cardPresets) ? data.cardPresets : [];
+        state.selectedCardItemIds = new Set();
+        if (!state.expenseCategories.includes(state.selectedExpenseCategoryForNew)) {
+          state.selectedExpenseCategoryForNew = state.expenseCategories[0] || UNCATEGORIZED_EXPENSE_CAT;
+        }
+        if (state.selectedShopForNew && !state.shops.includes(state.selectedShopForNew)) {
+          state.selectedShopForNew = '';
+        }
         state.clipFolders = Array.isArray(data.clipFolders) ? data.clipFolders : [];
         state.clips = Array.isArray(data.clips) ? data.clips.map(c => ({ ...c, thumb: c.thumb || '' })) : [];
         state.selectedClipFolderId = 'all';
         if (data.budgetData && typeof data.budgetData === 'object') {
           budgetState.buckets = Array.isArray(data.budgetData.buckets) && data.budgetData.buckets.length > 0 ? data.budgetData.buckets : budgetState.buckets;
-          budgetState.months = data.budgetData.months || {};
+          budgetState.months = (data.budgetData.months && typeof data.budgetData.months === 'object') ? data.budgetData.months : {};
           budgetState.extraIncomes = Array.isArray(data.budgetData.extraIncomes) ? data.budgetData.extraIncomes : [];
           budgetState.transfers = Array.isArray(data.budgetData.transfers) ? data.budgetData.transfers : [];
-          budgetState.yearCarryover = (data.budgetData.yearCarryover && typeof data.budgetData.yearCarryover === 'object') ? data.budgetData.yearCarryover : { carryoverIn: {}, lockedYears: [] };
+          const rawYc = data.budgetData.yearCarryover;
+          budgetState.yearCarryover = (rawYc && typeof rawYc === 'object')
+            ? {
+                carryoverIn: (rawYc.carryoverIn && typeof rawYc.carryoverIn === 'object') ? rawYc.carryoverIn : {},
+                lockedYears: Array.isArray(rawYc.lockedYears) ? Array.from(new Set(rawYc.lockedYears.map(String))).sort() : []
+              }
+            : { carryoverIn: {}, lockedYears: [] };
           saveBudgetData();
         }
         saveAll();
@@ -3484,26 +3528,6 @@ function changeBudgetMonth(delta) {
 function jumpToCurrentBudgetMonth() {
   budgetState.selectedMonth = getCurrentYearMonth();
   renderBudget();
-}
-
-function getAllBudgetMonthsUpTo(targetYm) {
-  const set = new Set();
-  Object.keys(budgetState.months).forEach(ym => { if (ym <= targetYm) set.add(ym); });
-  budgetState.extraIncomes.forEach(ei => {
-    const ym = (ei.date || '').slice(0, 7);
-    if (ym && ym <= targetYm) set.add(ym);
-  });
-  budgetState.transfers.forEach(tr => {
-    if (tr.month && tr.month <= targetYm) set.add(tr.month);
-  });
-  if (typeof state !== 'undefined' && Array.isArray(state.expenses)) {
-    state.expenses.forEach(ex => {
-      const ym = (ex.date || '').slice(0, 7);
-      if (ym && ym <= targetYm) set.add(ym);
-    });
-  }
-  set.add(targetYm);
-  return Array.from(set).sort();
 }
 
 function getBucketLinkedCategories(bucket) {
