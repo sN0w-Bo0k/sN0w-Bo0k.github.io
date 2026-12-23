@@ -785,12 +785,12 @@ function saveEditedExpense(e) {
     if (typeof isDateLockedForExpense === 'function') {
       if (isDateLockedForExpense(prevDate)) {
         const yStr = String(prevDate).slice(0, 4);
-        showToast(`${yStr}年は確定繰越済みでロック中です（編集できません）`);
+        showToast(`${yStr}年はロック中のため編集できません`);
         return;
       }
       if (isDateLockedForExpense(dateStr)) {
         const yStr = String(dateStr).slice(0, 4);
-        showToast(`${yStr}年は確定繰越済みでロック中です（この年には移動できません）`);
+        showToast(`${yStr}年はロック中のため移動できません`);
         return;
       }
     }
@@ -818,7 +818,7 @@ async function deleteCurrentExpense() {
   const targetItem = state.expenses.find(x => x.id === id);
   if (targetItem && typeof isDateLockedForExpense === 'function' && isDateLockedForExpense(targetItem.date)) {
     const yStr = String(targetItem.date).slice(0, 4);
-    showToast(`${yStr}年は確定繰越済みでロック中です（削除できません）`);
+    showToast(`${yStr}年はロック中のため削除できません`);
     return;
   }
   const ok = await askConfirm('この支出記録を削除しますか？');
@@ -987,7 +987,7 @@ function renderFixedExpensesStatus() {
   const count = state.fixedExpenses.length;
   const ym = state.selectedExpenseMonth;
   if (typeof isYearLocked === 'function' && isYearLocked(ym.slice(0, 4))) {
-    showToast(`${ym.slice(0, 4)}年は確定繰越済みでロック中です（固定費を反映できません）`);
+    showToast(`${ym.slice(0, 4)}年はロック中のため反映できません`);
     return;
   }
   const alreadyApplied = !!state.fixedExpenseAppliedMonths[ym];
@@ -1354,10 +1354,6 @@ function openAnnualReportModal() {
     return;
   }
 
-  if (typeof isYearLocked === 'function' && isYearLocked(yearStr)) {
-    showToast(`${yearStr}年は確定繰越済みでロック中です（削除する前にロックを解除してください）`);
-    return;
-  }
   const items = getExpensesForYear(yearStr);
   if (items.length === 0) {
     showToast(`${yearStr}年の記録はありません`);
@@ -1506,6 +1502,11 @@ async function deleteAnnualExpenses() {
   const yearStr = selectEl ? selectEl.value : '';
   if (!yearStr) {
     showToast('削除する支出データがありません');
+    return;
+  }
+
+  if (typeof isYearLocked === 'function' && isYearLocked(yearStr)) {
+    showToast(`${yearStr}年はロック中のため削除できません`);
     return;
   }
 
