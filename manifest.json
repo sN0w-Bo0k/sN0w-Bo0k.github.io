@@ -1,7 +1,7 @@
 {
   "name": "ゆるツール",
   "short_name": "ゆるツール",
-  "description": "後回しタスク・メモ・買い物リスト・Webクリップをひとつにまとめた生活管理アプリ",
+  "description": "後回しタスク・支出メモ・買い物リスト・カード払い・収入残金・Webクリップをまとめた生活管理アプリ",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#FAF8F5",
