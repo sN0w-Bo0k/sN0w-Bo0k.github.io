@@ -2,23 +2,23 @@
 // 1. データ管理 & 初期サンプルデータ (LocalStorage)
 // ==========================================
 const STORAGE_KEYS = {
-  TASKS: 'kusumi_app_tasks_v3',
-  EXPENSES: 'kusumi_app_expenses_v8',
-  EXPENSE_CATEGORIES: 'kusumi_app_expense_cats_v8',
+  TASKS: 'yuru_tool_tasks_v3',
+  EXPENSES: 'yuru_tool_expenses_v8',
+  EXPENSE_CATEGORIES: 'yuru_tool_expense_cats_v8',
   FIXED_EXPENSES: 'yuru_tool_fixed_expenses_v15',
   FIXED_APPLIED_MONTHS: 'yuru_tool_fixed_applied_v15',
   EXPENSE_MONTH_MEMOS: 'yuru_tool_month_memos_v15',
-  SHOPPING: 'kusumi_app_shopping_v3',
+  SHOPPING: 'yuru_tool_shopping_v3',
   SHOPPING_MEMO: 'yuru_tool_shopping_memo_v18',
   CARD_UNPAID: 'yuru_tool_card_unpaid_v19',
   CARD_ITEMS: 'yuru_tool_card_items_v19',
   CARD_HISTORY: 'yuru_tool_card_history_v19',
   CARD_PRESETS: 'yuru_tool_card_presets_v19',
-  SHOPS: 'kusumi_app_shops_v4',
-  INCLUDE_ANYWHERE: 'kusumi_app_include_anywhere_v4',
-  CLIPS: 'kusumi_app_clips_v3',
-  CLIP_FOLDERS: 'kusumi_app_clip_folders_v3',
-  INITIALIZED: 'kusumi_app_init_v8'
+  SHOPS: 'yuru_tool_shops_v4',
+  INCLUDE_ANYWHERE: 'yuru_tool_include_anywhere_v4',
+  CLIPS: 'yuru_tool_clips_v3',
+  CLIP_FOLDERS: 'yuru_tool_clip_folders_v3',
+  INITIALIZED: 'yuru_tool_init_v8'
 };
 
 const UNCATEGORIZED_EXPENSE_CAT = '未分類';
@@ -77,7 +77,31 @@ let state = {
   clips: []
 };
 
+function migrateKusumiStorageToYuruTool() {
+  const migrations = [
+    ['kusumi_app_tasks_v3', 'yuru_tool_tasks_v3'],
+    ['kusumi_app_expenses_v8', 'yuru_tool_expenses_v8'],
+    ['kusumi_app_expense_cats_v8', 'yuru_tool_expense_cats_v8'],
+    ['kusumi_app_shopping_v3', 'yuru_tool_shopping_v3'],
+    ['kusumi_app_shops_v4', 'yuru_tool_shops_v4'],
+    ['kusumi_app_include_anywhere_v4', 'yuru_tool_include_anywhere_v4'],
+    ['kusumi_app_clips_v3', 'yuru_tool_clips_v3'],
+    ['kusumi_app_clip_folders_v3', 'yuru_tool_clip_folders_v3'],
+    ['kusumi_app_init_v8', 'yuru_tool_init_v8']
+  ];
+
+  migrations.forEach(([oldKey, newKey]) => {
+    if (localStorage.getItem(newKey) === null) {
+      const oldVal = localStorage.getItem(oldKey);
+      if (oldVal !== null) {
+        localStorage.setItem(newKey, oldVal);
+      }
+    }
+  });
+}
+
 function initData() {
+  migrateKusumiStorageToYuruTool();
   const isInit = localStorage.getItem(STORAGE_KEYS.INITIALIZED);
   const savedIncludeAnywhere = localStorage.getItem(STORAGE_KEYS.INCLUDE_ANYWHERE);
   state.includeAnywhere = savedIncludeAnywhere === null ? true : savedIncludeAnywhere === 'true';
