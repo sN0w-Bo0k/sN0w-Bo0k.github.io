@@ -183,14 +183,17 @@
               <i data-lucide="chevron-left" class="w-4 h-4"></i>
             </button>
 
-            <div class="text-center">
-              <div class="flex items-center justify-center gap-1.5">
+            <div class="text-center flex-1 min-w-0">
+              <button type="button" onclick="openMonthPicker('expense')" class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl hover:bg-ecru/70 active:scale-95 transition">
                 <span id="expenseMonthLabel" class="text-sm font-bold text-charcoal"></span>
-                <span id="expenseMonthBadge" class="hidden text-[10px] font-bold bg-lavenderLight text-lavenderDark px-2 py-0.5 rounded-full">今月</span>
-              </div>
-              <button type="button" id="jumpToCurrentMonthBtn" onclick="jumpToCurrentExpenseMonth()" class="hidden text-[10.5px] text-lavenderDark font-medium hover:underline mt-0.5">
-                今月に戻る
+                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-warmGray"></i>
               </button>
+              <div class="mt-0.5 min-h-[20px] flex items-center justify-center">
+                <span id="expenseMonthBadge" class="hidden text-[10px] font-bold bg-lavenderLight text-lavenderDark px-2 py-0.5 rounded-full">今月</span>
+                <button type="button" id="jumpToCurrentMonthBtn" onclick="jumpToCurrentExpenseMonth()" class="hidden text-[10.5px] font-bold text-lavenderDark bg-lavenderLight/60 hover:bg-lavenderLight px-2.5 py-0.5 rounded-full active:scale-95 transition">
+                  今月に戻る
+                </button>
+              </div>
             </div>
 
             <button type="button" onclick="shiftExpenseMonth(1)" aria-label="次の月" class="w-8 h-8 rounded-full bg-ecru hover:bg-lavenderLight text-charcoal flex items-center justify-center active:scale-95 transition">
@@ -455,10 +458,20 @@
           <button type="button" onclick="changeBudgetMonth(-1)" aria-label="前の月" class="w-9 h-9 rounded-xl bg-ecru flex items-center justify-center text-charcoal active:scale-95 transition shrink-0">
             <i data-lucide="chevron-left" class="w-4 h-4"></i>
           </button>
-          <button type="button" onclick="jumpToCurrentBudgetMonth()" class="flex-1 text-center py-1 rounded-xl active:bg-ecru/60 transition min-w-0">
-            <p id="budgetMonthLabel" class="text-sm font-bold text-charcoal leading-tight">2026年12月</p>
-            <p class="text-[10px] text-warmGray mt-0.5">タップで今月へ戻る</p>
-          </button>
+
+          <div class="flex-1 text-center min-w-0">
+            <button type="button" onclick="openMonthPicker('budget')" class="inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-xl hover:bg-ecru/70 active:scale-95 transition">
+              <span id="budgetMonthLabel" class="text-sm font-bold text-charcoal leading-tight">2026年12月</span>
+              <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-warmGray"></i>
+            </button>
+            <div class="mt-0.5 min-h-[20px] flex items-center justify-center">
+              <span id="budgetMonthBadge" class="hidden text-[10px] font-bold bg-sageLight text-sageDark px-2 py-0.5 rounded-full">今月</span>
+              <button type="button" id="jumpToCurrentBudgetMonthBtn" onclick="jumpToCurrentBudgetMonth()" class="hidden text-[10.5px] font-bold text-sageDark bg-sageLight/70 hover:bg-sageLight px-2.5 py-0.5 rounded-full active:scale-95 transition">
+                今月に戻る
+              </button>
+            </div>
+          </div>
+
           <button type="button" onclick="changeBudgetMonth(1)" aria-label="次の月" class="w-9 h-9 rounded-xl bg-ecru flex items-center justify-center text-charcoal active:scale-95 transition shrink-0">
             <i data-lucide="chevron-right" class="w-4 h-4"></i>
           </button>
