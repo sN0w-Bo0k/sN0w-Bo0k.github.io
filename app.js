@@ -3930,6 +3930,19 @@ function renderBudget() {
   const ym = budgetState.selectedMonth || getCurrentYearMonth();
   const labelEl = document.getElementById('budgetMonthLabel');
   if (labelEl) labelEl.textContent = formatYearMonthLabel(ym);
+  
+  const isCurrentBudgetMonth = ym === getCurrentYearMonth();
+  const budgetBadgeEl = document.getElementById('budgetMonthBadge');
+  const budgetJumpBtn = document.getElementById('jumpToCurrentBudgetMonthBtn');
+  if (budgetBadgeEl && budgetJumpBtn) {
+    if (isCurrentBudgetMonth) {
+      budgetBadgeEl.classList.remove('hidden');
+      budgetJumpBtn.classList.add('hidden');
+    } else {
+      budgetBadgeEl.classList.add('hidden');
+      budgetJumpBtn.classList.remove('hidden');
+    }
+  }
 
   const mObj = ensureBudgetMonthObj(ym);
   const incomeInput = document.getElementById('budgetIncomeInput');
@@ -4146,3 +4159,68 @@ function renderBudget() {
 
 // 初期化時に読み込み
 loadBudgetData();
+
+// ==========================================
+// 年・月ピッカーモーダル（支出メモ・収入/残金 共通）
+// ==========================================
+let monthPickerTarget = 'expense';
+
+function openMonthPicker(target) {
+  monthPickerTarget = target;
+  const currentYm = target === 'budget'
+    ? (budgetState.selectedMonth || getCurrentYearMonth())
+    : (state.selectedExpenseMonth || getCurrentYearMonth());
+
+  const [selY, selM] = currentYm.split('-').map(Number);
+  const nowY = new Date().getFullYear();
+
+  const yearSel = document.getElementById('monthPickerYear');
+  const monthSel = document.getElementById('monthPickerMonth');
+  const submitBtn = document.getElementById('monthPickerSubmitBtn');
+  if (!yearSel || !monthSel) return;
+
+  // 現在年を中心に前後10年分を選択肢に表示（選択中の年が範囲外でも含む）
+  const minY = Math.min(nowY - 10, selY);
+  const maxY = Math.max(nowY + 5, selY);
+
+  let yOpts = '';
+  for (let y = minY; y <= maxY; y++) {
+    yOpts += `<option value="${y}" ${y === selY ? 'selected' : ''}>${y}年</option>`;
+  }
+  yearSel.innerHTML = yOpts;
+
+  let mOpts = '';
+  for (let m = 1; m <= 12; m++) {
+    mOpts += `<option value="${m}" ${m === selM ? 'selected' : ''}>${m}月</option>`;
+  }
+  monthSel.innerHTML = mOpts;
+
+  if (submitBtn) {
+    submitBtn.className = target === 'budget'
+      ? 'flex-1 py-2.5 rounded-xl text-xs font-bold bg-sageDark text-white'
+      : 'flex-1 py-2.5 rounded-xl text-xs font-bold bg-lavenderDark text-white';
+  }
+
+  document.getElementById('monthPickerModal').classList.remove('hidden');
+}
+
+function closeMonthPicker() {
+  document.getElementById('monthPickerModal').classList.add('hidden');
+}
+
+function submitMonthPicker(e) {
+  e.preventDefault();
+  const y = Number(document.getElementById('monthPickerYear').value);
+  const m = Number(document.getElementById('monthPickerMonth').value);
+  if (!y || !m) return;
+
+  const ym = `${y}-${String(m).padStart(2, '0')}`;
+  if (monthPickerTarget === 'budget') {
+    budgetState.selectedMonth = ym;
+    renderBudget();
+  } else {
+    state.selectedExpenseMonth = ym;
+    renderExpenses();
+  }
+  closeMonthPicker();
+}
