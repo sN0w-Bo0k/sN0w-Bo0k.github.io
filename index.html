@@ -1187,5 +1187,27 @@
       </div>
     </div>
 
+<!-- モーダル19: 年・月選択モーダル -->
+    <div id="monthPickerModal" class="hidden fixed inset-0 z-50 bg-charcoal/40 backdrop-blur-xs flex items-center justify-center px-6">
+      <div class="animate-fade-up bg-white w-full max-w-[320px] rounded-3xl p-5 shadow-2xl border border-borderWarm space-y-4">
+        <h3 class="text-sm font-bold text-charcoal text-center">表示する年・月を選択</h3>
+        <form onsubmit="submitMonthPicker(event)" class="space-y-3">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="monthPickerYear" class="text-[11px] font-bold text-warmGray block mb-1">年</label>
+              <select id="monthPickerYear" class="w-full bg-ecru rounded-2xl px-3 py-2.5 text-sm font-bold text-charcoal border border-borderWarm focus:outline-none"></select>
+            </div>
+            <div>
+              <label for="monthPickerMonth" class="text-[11px] font-bold text-warmGray block mb-1">月</label>
+              <select id="monthPickerMonth" class="w-full bg-ecru rounded-2xl px-3 py-2.5 text-sm font-bold text-charcoal border border-borderWarm focus:outline-none"></select>
+            </div>
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button type="button" onclick="closeMonthPicker()" class="flex-1 py-2.5 rounded-xl text-xs font-medium bg-ecru text-warmGray">やめる</button>
+            <button type="submit" id="monthPickerSubmitBtn" class="flex-1 py-2.5 rounded-xl text-xs font-bold bg-lavenderDark text-white">表示する</button>
+          </div>
+        </form>
+      </div>
+    </div>
 </body>
 </html>
